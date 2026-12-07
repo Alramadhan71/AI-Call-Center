@@ -516,6 +516,7 @@ function CustomerDataPanel() {
   const [filter, setFilter] = useState<"All" | CardStatus>("All");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<CustomerDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
@@ -551,6 +552,7 @@ function CustomerDataPanel() {
     return matchesFilter && haystack.includes(query.trim().toLowerCase());
   });
   const selected = customers.find((customer) => customer.id === selectedId) ?? visible[0] ?? null;
+  const showDetail = creating || selected !== null;
 
   const totalBalance = customers.reduce((sum, customer) => sum + parseSar(customer.balance), 0);
   const activeCards = customers.filter((customer) => customer.cardStatus === "Active").length;
@@ -558,6 +560,7 @@ function CustomerDataPanel() {
   function chooseCustomer(id: string) {
     setSelectedId(id);
     setEditing(false);
+    setCreating(false);
     setDraft(null);
     setFormError("");
   }
@@ -569,15 +572,24 @@ function CustomerDataPanel() {
     setEditing(true);
   }
 
+  function startCreate() {
+    setCreating(true);
+    setEditing(false);
+    setFormError("");
+    setDraft({ name: "", accountNumber: "", balance: "0", cardStatus: "Active", transactions: "", nationalId: "", pin: "" });
+  }
+
   function cancelEdit() {
     setEditing(false);
+    setCreating(false);
     setDraft(null);
     setFormError("");
   }
 
   async function saveEdit(event: FormEvent) {
     event.preventDefault();
-    if (!selected || !draft) return;
+    if (!draft) return;
+    if (!creating && !selected) return;
     setSaving(true);
     setFormError("");
 
@@ -588,32 +600,44 @@ function CustomerDataPanel() {
       cardStatus: draft.cardStatus,
       lastTransactions: draft.transactions.split("\n"),
     };
-    // Sensitive fields are only sent when the admin typed a new value.
+    // Sensitive fields: required on create, optional on edit (blank keeps the current value).
     if (draft.nationalId.trim()) payload.nationalId = draft.nationalId;
     if (draft.pin.trim()) payload.pin = draft.pin;
 
     try {
-      const response = await fetch(`/api/customers/${encodeURIComponent(selected.id)}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const response = creating
+        ? await fetch("/api/customers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          })
+        : await fetch(`/api/customers/${encodeURIComponent(selected!.id)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
       const data = await response.json();
       if (!response.ok) {
         setFormError(data.error || "Could not save changes.");
         return;
       }
-      const updated = data.customer as CustomerRecord;
-      setCustomers((items) => items.map((item) => (item.id === updated.id ? updated : item)));
+      const saved = data.customer as CustomerRecord;
+      setCustomers((items) =>
+        creating ? [saved, ...items] : items.map((item) => (item.id === saved.id ? saved : item)),
+      );
+      setSelectedId(saved.id);
       setEditing(false);
+      setCreating(false);
       setDraft(null);
-      setNotice(`${updated.name} was updated and is live for the AI agent.`);
+      setNotice(creating ? `${saved.name} was added and is live for the AI agent.` : `${saved.name} was updated and is live for the AI agent.`);
     } catch {
       setFormError("The server is unreachable. Your changes were not saved.");
     } finally {
       setSaving(false);
     }
   }
+
+  const formOpen = (editing || creating) && draft !== null;
 
   return (
     <section className="pageStack cdp">
@@ -638,6 +662,7 @@ function CustomerDataPanel() {
           ))}
         </div>
         <button className="ghostButton" type="button" onClick={loadCustomers}><RefreshCw size={16} /> Refresh</button>
+        <button className="primaryButton" type="button" onClick={startCreate}><Plus size={16} /> Add customer</button>
       </div>
 
       {notice && <div className="cdp-notice" role="status"><CheckCircle2 size={18} /> {notice}</div>}
@@ -655,7 +680,7 @@ function CustomerDataPanel() {
             <SectionHeader title="Records" action={`${visible.length} shown`} />
             {visible.length === 0 && <p className="cdp-muted">No customers match this search.</p>}
             {visible.map((customer) => (
-              <button key={customer.id} type="button" className={`cdp-row ${selected?.id === customer.id ? "active" : ""}`} onClick={() => chooseCustomer(customer.id)}>
+              <button key={customer.id} type="button" className={`cdp-row ${selected?.id === customer.id && !creating ? "active" : ""}`} onClick={() => chooseCustomer(customer.id)}>
                 <span className="cdp-avatar">{initialsOf(customer.name)}</span>
                 <span className="cdp-row-text">
                   <strong>{customer.name}</strong>
@@ -666,20 +691,20 @@ function CustomerDataPanel() {
             ))}
           </section>
 
-          {selected && (
+          {showDetail && (
             <article className="surface cdp-detail">
               <header className="cdp-hero">
-                <span className="cdp-avatar large">{initialsOf(selected.name)}</span>
+                <span className="cdp-avatar large">{creating ? <Plus size={24} /> : initialsOf(selected!.name)}</span>
                 <div>
-                  <h3>{selected.name}</h3>
-                  <p>{selected.accountNumber} · {selected.id}</p>
+                  <h3>{creating ? "New customer" : selected!.name}</h3>
+                  <p>{creating ? "Fill in the details. National ID and PIN are required." : `${selected!.accountNumber} · ${selected!.id}`}</p>
                 </div>
-                {!editing && (
+                {!formOpen && selected && (
                   <button className="primaryButton" type="button" onClick={startEdit}><Pencil size={16} /> Edit profile</button>
                 )}
               </header>
 
-              {editing && draft ? (
+              {formOpen && draft ? (
                 <form className="cdp-form" onSubmit={saveEdit}>
                   <div className="cdp-grid2">
                     <label>
@@ -688,7 +713,7 @@ function CustomerDataPanel() {
                     </label>
                     <label>
                       Account number
-                      <input required maxLength={20} value={draft.accountNumber} onChange={(event) => setDraft({ ...draft, accountNumber: event.target.value })} />
+                      <input required maxLength={20} placeholder="SA-003-0001" value={draft.accountNumber} onChange={(event) => setDraft({ ...draft, accountNumber: event.target.value })} />
                     </label>
                     <label>
                       Balance (SAR)
@@ -701,12 +726,12 @@ function CustomerDataPanel() {
                       </select>
                     </label>
                     <label>
-                      National ID <small>{`leave blank to keep ${selected.nationalId}`}</small>
-                      <input inputMode="numeric" maxLength={14} placeholder="10 digits" value={draft.nationalId} onChange={(event) => setDraft({ ...draft, nationalId: event.target.value })} />
+                      National ID <small>{creating ? "10 digits" : `leave blank to keep ${selected?.nationalId ?? ""}`}</small>
+                      <input required={creating} inputMode="numeric" maxLength={14} placeholder="10 digits" value={draft.nationalId} onChange={(event) => setDraft({ ...draft, nationalId: event.target.value })} />
                     </label>
                     <label>
-                      New PIN <small>{selected.hasPin ? "leave blank to keep current" : "not set yet"}</small>
-                      <input inputMode="numeric" type="password" autoComplete="new-password" maxLength={4} placeholder="4 digits" value={draft.pin} onChange={(event) => setDraft({ ...draft, pin: event.target.value })} />
+                      PIN <small>{creating ? "4 digits" : selected?.hasPin ? "leave blank to keep current" : "not set yet"}</small>
+                      <input required={creating} inputMode="numeric" type="password" autoComplete="new-password" maxLength={4} placeholder="4 digits" value={draft.pin} onChange={(event) => setDraft({ ...draft, pin: event.target.value })} />
                     </label>
                     <label className="cdp-full">
                       Recent transactions <small>one per line, up to 5</small>
@@ -716,34 +741,36 @@ function CustomerDataPanel() {
                   {formError && <p className="cdp-form-error" role="alert"><AlertTriangle size={16} /> {formError}</p>}
                   <div className="cdp-actions">
                     <button className="ghostButton" type="button" onClick={cancelEdit} disabled={saving}><X size={16} /> Cancel</button>
-                    <button className="primaryButton" type="submit" disabled={saving}><Save size={16} /> {saving ? "Saving..." : "Save changes"}</button>
+                    <button className="primaryButton" type="submit" disabled={saving}><Save size={16} /> {saving ? "Saving..." : creating ? "Add customer" : "Save changes"}</button>
                   </div>
                 </form>
               ) : (
-                <>
-                  <dl className="cdp-facts">
-                    <div>
-                      <dt><Wallet size={15} /> Balance</dt>
-                      <dd>{selected.balance}</dd>
-                    </div>
-                    <div>
-                      <dt><CreditCard size={15} /> Card</dt>
-                      <dd><span className={`cdp-badge ${cardTone[selected.cardStatus]}`}>{selected.cardStatus}</span></dd>
-                    </div>
-                    <div>
-                      <dt><Shield size={15} /> National ID</dt>
-                      <dd>{selected.nationalId}</dd>
-                    </div>
-                    <div>
-                      <dt><Lock size={15} /> PIN</dt>
-                      <dd>{selected.hasPin ? "Set (hidden)" : "Not set"}</dd>
-                    </div>
-                  </dl>
-                  <h4 className="cdp-subhead"><History size={16} /> Recent activity</h4>
-                  <ol className="cdp-timeline">
-                    {selected.lastTransactions.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}
-                  </ol>
-                </>
+                selected && (
+                  <>
+                    <dl className="cdp-facts">
+                      <div>
+                        <dt><Wallet size={15} /> Balance</dt>
+                        <dd>{selected.balance}</dd>
+                      </div>
+                      <div>
+                        <dt><CreditCard size={15} /> Card</dt>
+                        <dd><span className={`cdp-badge ${cardTone[selected.cardStatus]}`}>{selected.cardStatus}</span></dd>
+                      </div>
+                      <div>
+                        <dt><Shield size={15} /> National ID</dt>
+                        <dd>{selected.nationalId}</dd>
+                      </div>
+                      <div>
+                        <dt><Lock size={15} /> PIN</dt>
+                        <dd>{selected.hasPin ? "Set (hidden)" : "Not set"}</dd>
+                      </div>
+                    </dl>
+                    <h4 className="cdp-subhead"><History size={16} /> Recent activity</h4>
+                    <ol className="cdp-timeline">
+                      {selected.lastTransactions.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}
+                    </ol>
+                  </>
+                )
               )}
             </article>
           )}

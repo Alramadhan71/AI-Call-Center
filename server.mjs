@@ -4,6 +4,7 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
+import { bankingToolDeclarations, createBankingSession, runBankingTool } from "./banking-tools.mjs";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(root, "dist");
@@ -156,8 +157,10 @@ function liveSystemInstruction({ dialect = "Saudi Arabic", language = "Arabic an
     `Allowed conversation languages: ${language}.`,
     "Keep every response concise, calm, and human. Ask one question at a time.",
     "For private banking data, never reveal balances, card status, account numbers, or transactions until identity is verified.",
-    "Verification flow: ask for the 10-digit National ID, then the 4-digit PIN. Demo valid pairs are National ID 1234567890 with PIN 4321, and National ID 2233445566 with PIN 1122.",
-    "If verification fails three times, say you will transfer the customer to a bank employee.",
+    "Verification flow: ask for the 10-digit National ID and call verify_national_id. Then ask for the 4-digit PIN and call verify_pin.",
+    "Only after verify_pin succeeds may you call get_account_info to answer questions about balance, transactions, card status, account number, or name.",
+    "Never state a balance, transaction, card status, or account number from memory. Never repeat a National ID or PIN back to the caller.",
+    "If verification fails three times, or the caller asks for a human, call transfer_to_employee.",
     "If the customer switches language mid-call, switch with them smoothly.",
   ].join("\n");
 }
@@ -184,6 +187,7 @@ function openGeminiLiveSocket(setup) {
         systemInstruction: {
           parts: [{ text: liveSystemInstruction(setup) }],
         },
+        tools: [{ functionDeclarations: bankingToolDeclarations }],
       },
     }));
   });
@@ -324,6 +328,48 @@ function validateCustomerUpdate(customer, body) {
 async function handleCustomers(request, response) {
   if (request.method === "GET" && request.url === "/api/customers") {
     send(response, 200, { customers: bankingCustomers.map(publicCustomer) });
+    return true;
+  }
+
+  if (request.method === "POST" && request.url === "/api/customers") {
+    let body;
+    try {
+      body = JSON.parse(await readBody(request));
+    } catch {
+      send(response, 400, { error: "Invalid JSON body" });
+      return true;
+    }
+    const required = ["name", "nationalId", "pin", "accountNumber"];
+    const missing = required.filter((key) => !String(body[key] ?? "").trim());
+    if (missing.length > 0) {
+      send(response, 400, { error: `Required: ${missing.join(", ")}.` });
+      return true;
+    }
+    const blank = {
+      id: `cust-${Date.now()}`,
+      name: "",
+      nationalId: "",
+      pin: "",
+      accountNumber: "",
+      balance: "0.00 SAR",
+      cardStatus: "Active",
+      lastTransactions: [],
+    };
+    const { next, errors } = validateCustomerUpdate(blank, body);
+    if (errors.length > 0) {
+      send(response, 400, { error: errors.join(" ") });
+      return true;
+    }
+    bankingCustomers.push(next);
+    try {
+      saveCustomers();
+    } catch (error) {
+      bankingCustomers.pop();
+      console.error(`Could not save customers: ${error.message}`);
+      send(response, 500, { error: "Changes could not be saved on the server." });
+      return true;
+    }
+    send(response, 201, { customer: publicCustomer(next) });
     return true;
   }
 
@@ -870,6 +916,7 @@ geminiLiveServer.on("connection", (client) => {
   let gemini = null;
   let upstreamReady = false;
   const pendingAudio = [];
+  const bankingSession = createBankingSession();
 
   function sendToClient(payload) {
     if (client.readyState === WebSocket.OPEN) {
@@ -925,6 +972,17 @@ geminiLiveServer.on("connection", (client) => {
           upstreamReady = true;
           sendToClient({ type: "ready", model: liveModel });
           flushAudio();
+        }
+
+        // The model asked for customer data: answer from the server's customer list.
+        if (data.toolCall?.functionCalls?.length) {
+          const functionResponses = data.toolCall.functionCalls.map((call) => ({
+            id: call.id,
+            name: call.name,
+            response: runBankingTool(bankingSession, bankingCustomers, call.name, call.args || {}),
+          }));
+          gemini.send(JSON.stringify({ toolResponse: { functionResponses } }));
+          return;
         }
 
         if (data.serverContent?.interrupted) {

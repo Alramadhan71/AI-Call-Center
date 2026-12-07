@@ -71,6 +71,7 @@ jobs:
             --exclude ".env.production" \
             --exclude "node_modules" \
             --exclude "dist" \
+            --exclude "/data" \
             ./ "$HOSTINGER_USER@$HOSTINGER_HOST:$APP_DIR/"
 
       - name: Deploy and verify
