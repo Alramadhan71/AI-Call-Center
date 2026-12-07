@@ -5,32 +5,63 @@
 
 export const maxAttempts = 3;
 
-// Offers come only from this catalog. An offer is shown to customers only when
-// `approved` is true, i.e. the bank has confirmed its real terms. Until then the
-// agent says no offers are available and never invents rates or amounts.
-export const offerCatalog = [
+const demoProducts = [
   {
-    id: "personal-loan",
     title: "Personal finance",
-    summary: "Personal finance with a fixed monthly installment.",
-    terms: "",
-    approved: false,
+    amount: [10000, 100000, 5000],
+    months: [12, 24, 36, 48, 60],
+    rate: [4.5, 7.5],
   },
   {
-    id: "auto-finance",
     title: "Auto finance",
-    summary: "Vehicle financing with flexible repayment periods.",
-    terms: "",
-    approved: false,
+    amount: [30000, 150000, 5000],
+    months: [24, 36, 48, 60],
+    rate: [4, 6.5],
   },
   {
-    id: "premium-card",
     title: "Premium credit card",
-    summary: "Credit card with travel and shopping benefits.",
-    terms: "",
-    approved: false,
+    limit: [10000, 40000, 5000],
+    cashback: [1, 2],
   },
 ];
+
+function randomInt(min, max) {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+function pick(list) {
+  return list[randomInt(0, list.length - 1)];
+}
+
+function randomStep(min, max, step) {
+  return randomInt(Math.ceil(min / step), Math.floor(max / step)) * step;
+}
+
+function randomRate([min, max]) {
+  return (Math.round((min + Math.random() * (max - min)) * 10) / 10).toFixed(1);
+}
+
+function demoTerms(product) {
+  if (product.limit) {
+    const [min, max, step] = product.limit;
+    return `Credit limit up to ${randomStep(min, max, step).toLocaleString("en-US")} SAR · ${randomRate(product.cashback)}% cashback · no annual fee in the first year`;
+  }
+  const [min, max, step] = product.amount;
+  const amount = randomStep(min, max, step).toLocaleString("en-US");
+  const months = pick(product.months);
+  return `Up to ${amount} SAR · ${months} months · ${randomRate(product.rate)}% profit rate · no processing fee`;
+}
+
+// Demo offers for a customer. Employees can replace them from the Customer Data page.
+export function randomDemoOffers(customerId) {
+  const count = randomInt(2, 3);
+  const shuffled = [...demoProducts].sort(() => Math.random() - 0.5).slice(0, count);
+  return shuffled.map((product, index) => ({
+    id: `${customerId}-offer-${index + 1}`,
+    title: product.title,
+    terms: demoTerms(product),
+  }));
+}
 
 export const bankingToolDeclarations = [
   {
@@ -71,7 +102,7 @@ export const bankingToolDeclarations = [
   },
   {
     name: "get_offers",
-    description: "List the bank offers currently available to the verified customer. Only after verify_pin succeeded, and only when the customer shows interest.",
+    description: "List the offers available to the verified customer. Only after verify_pin succeeded, and only when the customer shows interest.",
     parameters: { type: "OBJECT", properties: {} },
   },
   {
@@ -163,24 +194,25 @@ export function runBankingTool(session, customers, name, args = {}, ctx = {}) {
   }
 
   if (name === "get_offers") {
-    if (!session.verifiedId) return { error: "Identity is not verified. Do not mention offers." };
-    const offers = offerCatalog
-      .filter((offer) => offer.approved)
-      .map(({ id, title, summary, terms }) => ({ id, title, summary, terms }));
+    const customer = customers.find((item) => item.id === session.verifiedId);
+    if (!customer) return { error: "Identity is not verified. Do not mention offers." };
+    const offers = (customer.offers || []).map(({ id, title, terms }) => ({ id, title, terms }));
     if (offers.length === 0) {
       return { offers: [], message: "No offers are available right now. Do not mention any product or rate." };
     }
-    return { offers, message: "Present at most one offer, using only these terms." };
+    return { offers, message: "Present at most one offer, using only these exact terms." };
   }
 
   if (name === "request_offer") {
-    if (!session.verifiedId) return { error: "Identity is not verified." };
-    const offer = offerCatalog.find((item) => item.id === args.offer_id && item.approved);
-    if (!offer) return { error: "That offer is not available." };
+    const customer = customers.find((item) => item.id === session.verifiedId);
+    if (!customer) return { error: "Identity is not verified." };
+    const offer = (customer.offers || []).find((item) => item.id === args.offer_id);
+    if (!offer) return { error: "That offer is not available for this customer." };
     const record = {
       reference: `OFR-${Date.now()}`,
-      customerId: session.verifiedId,
+      customerId: customer.id,
       offerId: offer.id,
+      title: offer.title,
       createdAt: new Date().toISOString(),
     };
     ctx.onOfferRequest?.(record);

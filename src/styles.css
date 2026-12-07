@@ -1658,3 +1658,31 @@ tbody tr:last-child td {
     grid-template-columns: 1fr;
   }
 }
+
+/* Offers (cdp) */
+.cdp-offers {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0 24px 24px;
+  list-style: none;
+}
+
+.cdp-offers li {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+
+.cdp-offers span {
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.cdp-offers-empty {
+  padding: 0 24px 24px;
+}

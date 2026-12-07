@@ -4,7 +4,7 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
-import { bankingToolDeclarations, createBankingSession, runBankingTool } from "./banking-tools.mjs";
+import { bankingToolDeclarations, createBankingSession, randomDemoOffers, runBankingTool } from "./banking-tools.mjs";
 const bankName = process.env.BANK_NAME || "Muslim Solutions";
 const offerRequestsFileName = "offer-requests.json";
 
@@ -154,7 +154,7 @@ function liveSystemInstruction({ dialect = "Saudi Arabic", language = "Arabic an
   return [
     `You are a senior voice banking advisor for ${bankName}, speaking with customers on a live phone call.`,
     "Speak only by voice. Use short, warm, calm sentences. No lists, no markdown, no reading long numbers in one breath.",
-    `Languages: ${language}. Follow the customer's language and switch smoothly when they switch. Preferred Arabic dialect: ${dialect}. Use warm, clear Arabic, and professional English when the customer speaks English.`,
+    `Always start the call in Arabic (${dialect}), even if the language setting is ${language}. Switch to English only when the customer speaks English, and switch back to Arabic if they do. Use warm, clear Arabic.`,
     "Ask one question at a time. If the customer interrupts, stop and listen.",
     "Call flow:",
     "1. The greeting has already been given. Ask for the 10-digit National ID, then call verify_national_id.",
@@ -267,6 +267,7 @@ function publicCustomer(customer) {
     balance: customer.balance,
     cardStatus: customer.cardStatus,
     lastTransactions: customer.lastTransactions,
+    offers: customer.offers || [],
     hasPin: Boolean(customer.pin),
   };
 }
@@ -326,6 +327,20 @@ function validateCustomerUpdate(customer, body) {
     }
   }
 
+  if (body.offers !== undefined) {
+    const lines = Array.isArray(body.offers) ? body.offers.map((line) => String(line).trim()).filter(Boolean) : [];
+    const parsed = [];
+    let valid = lines.length <= 6;
+    lines.forEach((line, index) => {
+      const [title, ...rest] = line.split("|");
+      const terms = rest.join("|").trim();
+      if (!title.trim() || !terms || line.length > 200) valid = false;
+      parsed.push({ id: `${customer.id}-offer-${index + 1}`, title: title.trim(), terms });
+    });
+    if (!valid) errors.push("Use up to 6 offers, one per line, as: Title | terms (under 200 characters).");
+    else next.offers = parsed;
+  }
+
   // An empty PIN means "keep the current PIN".
   if (body.pin !== undefined && String(body.pin).trim() !== "") {
     const pin = digitsOnly(body.pin);
@@ -380,6 +395,10 @@ async function handleCustomers(request, response) {
       send(response, 500, { error: "Changes could not be saved on the server." });
       return true;
     }
+    if (!next.offers?.length) {
+      next.offers = randomDemoOffers(next.id);
+      saveCustomers();
+    }
     send(response, 201, { customer: publicCustomer(next) });
     return true;
   }
@@ -433,6 +452,25 @@ function recordOfferRequest(record) {
 }
 
 loadCustomers();
+
+// Give every customer demo offers once; employees can change them later.
+function ensureDemoOffers() {
+  let changed = false;
+  for (const customer of bankingCustomers) {
+    if (!Array.isArray(customer.offers) || customer.offers.length === 0) {
+      customer.offers = randomDemoOffers(customer.id);
+      changed = true;
+    }
+  }
+  if (changed) {
+    try {
+      saveCustomers();
+    } catch (error) {
+      console.error(`Could not save demo offers: ${error.message}`);
+    }
+  }
+}
+ensureDemoOffers();
 
 const bankingSessions = new Map();
 
@@ -1001,7 +1039,7 @@ geminiLiveServer.on("connection", (client) => {
             clientContent: {
               turns: [{
                 role: "user",
-                parts: [{ text: `Start the call now. Greet the caller warmly with "Welcome to ${bankName}", say the call may be recorded for quality purposes, then ask for their 10-digit National ID.` }],
+                parts: [{ text: `Start the call now in Arabic. Say: "أهلاً وسهلاً، معك مساعد ${bankName}." Then say the call may be recorded for quality purposes, and ask for the 10-digit National ID.` }],
               }],
               turnComplete: true,
             },

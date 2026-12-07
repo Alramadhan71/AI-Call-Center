@@ -468,6 +468,7 @@ type CustomerRecord = {
   balance: string;
   cardStatus: CardStatus;
   lastTransactions: string[];
+  offers: { id: string; title: string; terms: string }[];
   hasPin: boolean;
 };
 
@@ -477,6 +478,7 @@ type CustomerDraft = {
   balance: string;
   cardStatus: CardStatus;
   transactions: string;
+  offers: string;
   nationalId: string;
   pin: string;
 };
@@ -503,6 +505,7 @@ function draftFrom(customer: CustomerRecord): CustomerDraft {
     balance: String(parseSar(customer.balance)),
     cardStatus: customer.cardStatus,
     transactions: customer.lastTransactions.join("\n"),
+    offers: (customer.offers || []).map((offer) => `${offer.title} | ${offer.terms}`).join("\n"),
     nationalId: "",
     pin: "",
   };
@@ -576,7 +579,7 @@ function CustomerDataPanel() {
     setCreating(true);
     setEditing(false);
     setFormError("");
-    setDraft({ name: "", accountNumber: "", balance: "0", cardStatus: "Active", transactions: "", nationalId: "", pin: "" });
+    setDraft({ name: "", accountNumber: "", balance: "0", cardStatus: "Active", transactions: "", offers: "", nationalId: "", pin: "" });
   }
 
   function cancelEdit() {
@@ -600,6 +603,7 @@ function CustomerDataPanel() {
       cardStatus: draft.cardStatus,
       lastTransactions: draft.transactions.split("\n"),
     };
+    payload.offers = draft.offers.split("\n").map((line) => line.trim()).filter(Boolean);
     // Sensitive fields: required on create, optional on edit (blank keeps the current value).
     if (draft.nationalId.trim()) payload.nationalId = draft.nationalId;
     if (draft.pin.trim()) payload.pin = draft.pin;
@@ -737,6 +741,10 @@ function CustomerDataPanel() {
                       Recent transactions <small>one per line, up to 5</small>
                       <textarea rows={5} value={draft.transactions} onChange={(event) => setDraft({ ...draft, transactions: event.target.value })} />
                     </label>
+                    <label className="cdp-full">
+                      Offers <small>one per line: Title | terms (blank on create = demo offers)</small>
+                      <textarea rows={4} value={draft.offers} onChange={(event) => setDraft({ ...draft, offers: event.target.value })} />
+                    </label>
                   </div>
                   {formError && <p className="cdp-form-error" role="alert"><AlertTriangle size={16} /> {formError}</p>}
                   <div className="cdp-actions">
@@ -769,6 +777,19 @@ function CustomerDataPanel() {
                     <ol className="cdp-timeline">
                       {selected.lastTransactions.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}
                     </ol>
+                    <h4 className="cdp-subhead"><Sparkles size={16} /> Available offers</h4>
+                    {selected.offers.length === 0 ? (
+                      <p className="cdp-muted cdp-offers-empty">No offers for this customer.</p>
+                    ) : (
+                      <ul className="cdp-offers">
+                        {selected.offers.map((offer) => (
+                          <li key={offer.id}>
+                            <strong>{offer.title}</strong>
+                            <span>{offer.terms}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </>
                 )
               )}
@@ -803,6 +824,7 @@ function AiConsole({ knowledge }: { knowledge: KnowledgeItem[] }) {
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const nextPlaybackTimeRef = useRef(0);
+  const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
 
   const context = useMemo(() => knowledge.map((item) => `[${item.category} / ${item.language}] ${item.title}: ${item.content}`).join("\n"), [knowledge]);
   const isCallActive = callState !== "idle";
@@ -884,12 +906,26 @@ function AiConsole({ knowledge }: { knowledge: KnowledgeItem[] }) {
     const startAt = Math.max(outputContext.currentTime + 0.025, nextPlaybackTimeRef.current);
     source.start(startAt);
     nextPlaybackTimeRef.current = startAt + buffer.duration;
+    activeSourcesRef.current.push(source);
     source.onended = () => {
+      activeSourcesRef.current = activeSourcesRef.current.filter((item) => item !== source);
       if (outputContext.currentTime >= nextPlaybackTimeRef.current - 0.05) {
         setCallState("active");
         setVoiceStatus("Listening. Speak Arabic or English naturally.");
       }
     };
+  }
+
+  function stopPlayback() {
+    for (const source of activeSourcesRef.current) {
+      try {
+        source.stop();
+      } catch {
+        // already finished
+      }
+    }
+    activeSourcesRef.current = [];
+    nextPlaybackTimeRef.current = outputContextRef.current?.currentTime ?? 0;
   }
 
   async function startVoiceCall() {
@@ -971,7 +1007,7 @@ function AiConsole({ knowledge }: { knowledge: KnowledgeItem[] }) {
           return;
         }
         if (message.type === "interrupted") {
-          nextPlaybackTimeRef.current = outputContextRef.current?.currentTime ?? 0;
+          stopPlayback();
           setVoiceStatus("Listening after interruption.");
           return;
         }
@@ -989,7 +1025,7 @@ function AiConsole({ knowledge }: { knowledge: KnowledgeItem[] }) {
       };
 
       socket.onclose = () => {
-        if (callState !== "idle") stopVoiceCall();
+        if (socketRef.current === socket) stopVoiceCall();
       };
     } catch (error) {
       stopVoiceCall();
@@ -998,6 +1034,7 @@ function AiConsole({ knowledge }: { knowledge: KnowledgeItem[] }) {
   }
 
   function stopVoiceCall() {
+    stopPlayback();
     processorRef.current?.disconnect();
     sourceRef.current?.disconnect();
     mediaStreamRef.current?.getTracks().forEach((track) => track.stop());

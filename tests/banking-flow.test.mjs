@@ -1,43 +1,89 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createBankingSession, offerCatalog, runBankingTool } from "../banking-tools.mjs";
+import { createBankingSession, randomDemoOffers, runBankingTool } from "../banking-tools.mjs";
 
-const customers = [
-  {
-    id: "cust-1001",
-    name: "Abdullah Salem",
-    nationalId: "1234567890",
-    pin: "4321",
-    accountNumber: "SA-001-4581",
-    balance: "18,750.40 SAR",
-    cardStatus: "Active",
-    lastTransactions: ["Salary deposit: 12,000 SAR"],
-  },
-];
+function makeCustomers() {
+  return [
+    {
+      id: "cust-1001",
+      name: "Abdullah Salem",
+      nationalId: "1234567890",
+      pin: "4321",
+      accountNumber: "SA-001-4581",
+      balance: "18,750.40 SAR",
+      cardStatus: "Active",
+      lastTransactions: ["Salary deposit: 12,000 SAR"],
+      offers: [{ id: "cust-1001-offer-1", title: "Personal finance", terms: "Up to 40,000 SAR · 24 months · 5.5% profit rate" }],
+    },
+    {
+      id: "cust-1002",
+      name: "Maha Alharbi",
+      nationalId: "2233445566",
+      pin: "1122",
+      accountNumber: "SA-002-7720",
+      balance: "6,420.15 SAR",
+      cardStatus: "Active",
+      lastTransactions: [],
+      offers: [],
+    },
+  ];
+}
 
-function verifiedSession() {
+function verified(customers, nationalId, pin) {
   const session = createBankingSession();
-  runBankingTool(session, customers, "verify_national_id", { national_id: "1234567890" });
-  const result = runBankingTool(session, customers, "verify_pin", { pin: "4321" });
-  assert.equal(result.verified, true);
+  runBankingTool(session, customers, "verify_national_id", { national_id: nationalId });
+  assert.equal(runBankingTool(session, customers, "verify_pin", { pin }).verified, true);
   return session;
 }
 
-test("account data is hidden until the National ID and PIN are verified", () => {
+test("account data and offers are hidden until verification", () => {
+  const customers = makeCustomers();
   const session = createBankingSession();
   assert.match(runBankingTool(session, customers, "get_account_info", { field: "balance" }).error, /not verified/);
   assert.match(runBankingTool(session, customers, "get_offers").error, /not verified/);
 });
 
-test("verification greets the customer by name", () => {
+test("verification greets the customer by name, Arabic digits accepted", () => {
+  const customers = makeCustomers();
   const session = createBankingSession();
   runBankingTool(session, customers, "verify_national_id", { national_id: "١٢٣٤٥٦٧٨٩٠" });
-  const result = runBankingTool(session, customers, "verify_pin", { pin: "4321" });
+  const result = runBankingTool(session, customers, "verify_pin", { pin: "٤٣٢١" });
   assert.equal(result.name, "Abdullah Salem");
   assert.match(result.message, /Abdullah Salem/);
 });
 
+test("each customer sees only their own offers", () => {
+  const customers = makeCustomers();
+  const first = verified(customers, "1234567890", "4321");
+  const listed = runBankingTool(first, customers, "get_offers");
+  assert.equal(listed.offers.length, 1);
+  assert.equal(listed.offers[0].title, "Personal finance");
+
+  const second = verified(customers, "2233445566", "1122");
+  assert.deepEqual(runBankingTool(second, customers, "get_offers").offers, []);
+});
+
+test("an accepted offer is recorded for the right customer", () => {
+  const customers = makeCustomers();
+  const session = verified(customers, "1234567890", "4321");
+  const recorded = [];
+  const result = runBankingTool(session, customers, "request_offer", { offer_id: "cust-1001-offer-1" }, {
+    onOfferRequest: (record) => recorded.push(record),
+  });
+  assert.equal(result.recorded, true);
+  assert.equal(recorded[0].customerId, "cust-1001");
+  assert.equal(recorded[0].title, "Personal finance");
+});
+
+test("a customer cannot request another customer's offer", () => {
+  const customers = makeCustomers();
+  customers[1].offers = [{ id: "cust-1002-offer-1", title: "Auto finance", terms: "Up to 90,000 SAR" }];
+  const session = verified(customers, "1234567890", "4321");
+  assert.match(runBankingTool(session, customers, "request_offer", { offer_id: "cust-1002-offer-1" }).error, /not available/);
+});
+
 test("three wrong PINs transfer the caller to an employee", () => {
+  const customers = makeCustomers();
   const session = createBankingSession();
   runBankingTool(session, customers, "verify_national_id", { national_id: "1234567890" });
   runBankingTool(session, customers, "verify_pin", { pin: "0000" });
@@ -47,42 +93,14 @@ test("three wrong PINs transfer the caller to an employee", () => {
   assert.equal(session.transferred, true);
 });
 
-test("offers are hidden while the catalog has no approved terms", () => {
-  const session = verifiedSession();
-  assert.ok(offerCatalog.every((offer) => !offer.approved), "catalog must ship unapproved");
-  const result = runBankingTool(session, customers, "get_offers");
-  assert.deepEqual(result.offers, []);
-  assert.match(result.message, /No offers/);
-});
-
-test("approved offers are listed and an accepted offer is recorded", () => {
-  const session = verifiedSession();
-  const offer = offerCatalog[0];
-  const original = offer.approved;
-  const recorded = [];
-  try {
-    offer.approved = true;
-    offer.terms = "Test terms approved by the bank";
-    const list = runBankingTool(session, customers, "get_offers");
-    assert.equal(list.offers.length, 1);
-    assert.equal(list.offers[0].terms, "Test terms approved by the bank");
-
-    const result = runBankingTool(session, customers, "request_offer", { offer_id: offer.id }, {
-      onOfferRequest: (record) => recorded.push(record),
-    });
-    assert.equal(result.recorded, true);
-    assert.equal(recorded.length, 1);
-    assert.equal(recorded[0].customerId, "cust-1001");
-    assert.equal(recorded[0].offerId, offer.id);
-  } finally {
-    offer.approved = original;
-    offer.terms = "";
+test("demo offers are generated with two or three offers and real-looking terms", () => {
+  for (let run = 0; run < 20; run += 1) {
+    const offers = randomDemoOffers("cust-test");
+    assert.ok(offers.length >= 2 && offers.length <= 3);
+    for (const offer of offers) {
+      assert.ok(offer.id.startsWith("cust-test-offer-"));
+      assert.ok(offer.title.length > 0);
+      assert.match(offer.terms, /SAR/);
+    }
   }
-});
-
-test("an offer cannot be requested before verification or if not approved", () => {
-  const session = createBankingSession();
-  assert.match(runBankingTool(session, customers, "request_offer", { offer_id: offerCatalog[0].id }).error, /not verified/);
-  const verified = verifiedSession();
-  assert.match(runBankingTool(verified, customers, "request_offer", { offer_id: offerCatalog[0].id }).error, /not available/);
 });
