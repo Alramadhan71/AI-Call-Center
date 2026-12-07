@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { createReadStream, readFileSync, existsSync } from "node:fs";
+import { createReadStream, readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -221,6 +221,149 @@ const bankingCustomers = [
   },
 ];
 
+const customersFile = process.env.CUSTOMERS_FILE || path.join(root, "data", "customers.json");
+const cardStatuses = ["Active", "Blocked", "Expired"];
+
+// Load edits saved by the admin on top of the seed records above.
+function loadCustomers() {
+  try {
+    if (!existsSync(customersFile)) return;
+    const saved = JSON.parse(readFileSync(customersFile, "utf8"));
+    if (Array.isArray(saved) && saved.length > 0) {
+      bankingCustomers.splice(0, bankingCustomers.length, ...saved);
+    }
+  } catch (error) {
+    console.error(`Could not load ${customersFile}: ${error.message}`);
+  }
+}
+
+function saveCustomers() {
+  mkdirSync(path.dirname(customersFile), { recursive: true });
+  writeFileSync(customersFile, JSON.stringify(bankingCustomers, null, 2), "utf8");
+}
+
+// Never send the PIN or the full National ID to the browser.
+function publicCustomer(customer) {
+  return {
+    id: customer.id,
+    name: customer.name,
+    nationalId: maskId(customer.nationalId),
+    accountNumber: customer.accountNumber,
+    balance: customer.balance,
+    cardStatus: customer.cardStatus,
+    lastTransactions: customer.lastTransactions,
+    hasPin: Boolean(customer.pin),
+  };
+}
+
+function parseBalance(value) {
+  const number = typeof value === "number" ? value : Number(String(value).replace(/[^\d.]/g, ""));
+  if (!Number.isFinite(number) || number < 0 || number > 1_000_000_000) return null;
+  return `${number.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SAR`;
+}
+
+function validateCustomerUpdate(customer, body) {
+  const next = { ...customer };
+  const errors = [];
+
+  if (body.name !== undefined) {
+    const name = String(body.name).trim();
+    if (name.length < 2 || name.length > 80) errors.push("Name must be 2 to 80 characters.");
+    else next.name = name;
+  }
+
+  if (body.accountNumber !== undefined) {
+    const account = String(body.accountNumber).trim().toUpperCase();
+    if (!/^[A-Z0-9-]{4,20}$/.test(account)) errors.push("Account number may only contain letters, digits and dashes.");
+    else next.accountNumber = account;
+  }
+
+  if (body.balance !== undefined) {
+    const balance = parseBalance(body.balance);
+    if (!balance) errors.push("Balance must be a positive number.");
+    else next.balance = balance;
+  }
+
+  if (body.cardStatus !== undefined) {
+    if (!cardStatuses.includes(body.cardStatus)) errors.push("Card status is not valid.");
+    else next.cardStatus = body.cardStatus;
+  }
+
+  if (body.lastTransactions !== undefined) {
+    const items = Array.isArray(body.lastTransactions)
+      ? body.lastTransactions.map((item) => String(item).trim()).filter(Boolean)
+      : [];
+    if (items.length > 5 || items.some((item) => item.length > 120)) {
+      errors.push("Use up to 5 transactions, each under 120 characters.");
+    } else {
+      next.lastTransactions = items;
+    }
+  }
+
+  if (body.nationalId !== undefined) {
+    const id = digitsOnly(body.nationalId);
+    if (id.length !== 10) {
+      errors.push("National ID must be 10 digits.");
+    } else if (bankingCustomers.some((item) => item.id !== customer.id && item.nationalId === id)) {
+      errors.push("Another customer already uses this National ID.");
+    } else {
+      next.nationalId = id;
+    }
+  }
+
+  // An empty PIN means "keep the current PIN".
+  if (body.pin !== undefined && String(body.pin).trim() !== "") {
+    const pin = digitsOnly(body.pin);
+    if (pin.length !== 4) errors.push("PIN must be 4 digits.");
+    else next.pin = pin;
+  }
+
+  return { next, errors };
+}
+
+async function handleCustomers(request, response) {
+  if (request.method === "GET" && request.url === "/api/customers") {
+    send(response, 200, { customers: bankingCustomers.map(publicCustomer) });
+    return true;
+  }
+
+  const match = request.method === "PUT" ? request.url?.match(/^\/api\/customers\/([\w-]+)$/) : null;
+  if (!match) return false;
+
+  const customer = bankingCustomers.find((item) => item.id === match[1]);
+  if (!customer) {
+    send(response, 404, { error: "Customer not found" });
+    return true;
+  }
+
+  let body;
+  try {
+    body = JSON.parse(await readBody(request));
+  } catch {
+    send(response, 400, { error: "Invalid JSON body" });
+    return true;
+  }
+
+  const { next, errors } = validateCustomerUpdate(customer, body);
+  if (errors.length > 0) {
+    send(response, 400, { error: errors.join(" ") });
+    return true;
+  }
+
+  Object.assign(customer, next);
+  try {
+    saveCustomers();
+  } catch (error) {
+    console.error(`Could not save customers: ${error.message}`);
+    send(response, 500, { error: "Changes could not be saved on the server." });
+    return true;
+  }
+  send(response, 200, { customer: publicCustomer(customer) });
+  return true;
+}
+
+loadCustomers();
+
 const bankingSessions = new Map();
 
 function normalizeDigits(text) {
@@ -321,6 +464,15 @@ const server = createServer(async (request, response) => {
       gemini: { model, ttsModel, liveModel, hasKey: Boolean(process.env.GEMINI_API_KEY) },
     });
     return;
+  }
+
+  if (request.url?.startsWith("/api/customers")) {
+    try {
+      if (await handleCustomers(request, response)) return;
+    } catch (error) {
+      send(response, 500, { error: error.message });
+      return;
+    }
   }
 
   if (await serveStatic(request, response)) {

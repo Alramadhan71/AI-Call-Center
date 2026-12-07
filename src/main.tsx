@@ -28,6 +28,15 @@ import {
   UserCheck,
   Users,
   Wand2,
+  CreditCard,
+  Wallet,
+  Pencil,
+  Save,
+  X,
+  RefreshCw,
+  Lock,
+  ShieldCheck,
+  History,
 } from "lucide-react";
 import "./styles.css";
 
@@ -449,56 +458,305 @@ function KnowledgePanel({ knowledge, onAdd }: { knowledge: KnowledgeItem[]; onAd
   );
 }
 
+type CardStatus = "Active" | "Blocked" | "Expired";
+
+type CustomerRecord = {
+  id: string;
+  name: string;
+  nationalId: string;
+  accountNumber: string;
+  balance: string;
+  cardStatus: CardStatus;
+  lastTransactions: string[];
+  hasPin: boolean;
+};
+
+type CustomerDraft = {
+  name: string;
+  accountNumber: string;
+  balance: string;
+  cardStatus: CardStatus;
+  transactions: string;
+  nationalId: string;
+  pin: string;
+};
+
+const cardStatusOptions: CardStatus[] = ["Active", "Blocked", "Expired"];
+const cardTone: Record<CardStatus, string> = { Active: "success", Blocked: "danger", Expired: "warning" };
+
+function parseSar(value: string) {
+  return Number(value.replace(/[^\d.]/g, "")) || 0;
+}
+
+function formatSar(value: number) {
+  return `${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SAR`;
+}
+
+function initialsOf(name: string) {
+  return name.split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+}
+
+function draftFrom(customer: CustomerRecord): CustomerDraft {
+  return {
+    name: customer.name,
+    accountNumber: customer.accountNumber,
+    balance: String(parseSar(customer.balance)),
+    cardStatus: customer.cardStatus,
+    transactions: customer.lastTransactions.join("\n"),
+    nationalId: "",
+    pin: "",
+  };
+}
+
 function CustomerDataPanel() {
-  const demoCustomers = [
-    {
-      name: "Abdullah Salem",
-      nationalId: "******7890",
-      pin: "****",
-      account: "SA-001-4581",
-      balance: "18,750.40 SAR",
-      card: "Active",
-      transactions: ["Salary deposit: 12,000 SAR", "Grocery payment: 248.90 SAR", "Telecom bill: 89 SAR"],
-    },
-    {
-      name: "Maha Alharbi",
-      nationalId: "******5566",
-      pin: "****",
-      account: "SA-002-7720",
-      balance: "6,420.15 SAR",
-      card: "Active",
-      transactions: ["ATM withdrawal: 500 SAR", "Online purchase: 319 SAR", "Transfer received: 1,000 SAR"],
-    },
-  ];
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [loadError, setLoadError] = useState("");
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<"All" | CardStatus>("All");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<CustomerDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  async function loadCustomers() {
+    setStatus("loading");
+    try {
+      const response = await fetch("/api/customers");
+      if (!response.ok) throw new Error(`server responded ${response.status}`);
+      const data = (await response.json()) as { customers: CustomerRecord[] };
+      setCustomers(data.customers);
+      setStatus("ready");
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "unknown error");
+      setStatus("error");
+    }
+  }
+
+  useEffect(() => {
+    loadCustomers();
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 3500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const visible = customers.filter((customer) => {
+    const matchesFilter = filter === "All" || customer.cardStatus === filter;
+    const haystack = `${customer.name} ${customer.accountNumber} ${customer.id}`.toLowerCase();
+    return matchesFilter && haystack.includes(query.trim().toLowerCase());
+  });
+  const selected = customers.find((customer) => customer.id === selectedId) ?? visible[0] ?? null;
+
+  const totalBalance = customers.reduce((sum, customer) => sum + parseSar(customer.balance), 0);
+  const activeCards = customers.filter((customer) => customer.cardStatus === "Active").length;
+
+  function chooseCustomer(id: string) {
+    setSelectedId(id);
+    setEditing(false);
+    setDraft(null);
+    setFormError("");
+  }
+
+  function startEdit() {
+    if (!selected) return;
+    setDraft(draftFrom(selected));
+    setFormError("");
+    setEditing(true);
+  }
+
+  function cancelEdit() {
+    setEditing(false);
+    setDraft(null);
+    setFormError("");
+  }
+
+  async function saveEdit(event: FormEvent) {
+    event.preventDefault();
+    if (!selected || !draft) return;
+    setSaving(true);
+    setFormError("");
+
+    const payload: Record<string, unknown> = {
+      name: draft.name,
+      accountNumber: draft.accountNumber,
+      balance: Number(draft.balance),
+      cardStatus: draft.cardStatus,
+      lastTransactions: draft.transactions.split("\n"),
+    };
+    // Sensitive fields are only sent when the admin typed a new value.
+    if (draft.nationalId.trim()) payload.nationalId = draft.nationalId;
+    if (draft.pin.trim()) payload.pin = draft.pin;
+
+    try {
+      const response = await fetch(`/api/customers/${encodeURIComponent(selected.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setFormError(data.error || "Could not save changes.");
+        return;
+      }
+      const updated = data.customer as CustomerRecord;
+      setCustomers((items) => items.map((item) => (item.id === updated.id ? updated : item)));
+      setEditing(false);
+      setDraft(null);
+      setNotice(`${updated.name} was updated and is live for the AI agent.`);
+    } catch {
+      setFormError("The server is unreachable. Your changes were not saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
-    <section className="pageStack">
+    <section className="pageStack cdp">
       <PageTitle icon={BookOpen} title="Customer Data" description="Verified customer records, recent activity, and safe service context for support employees." />
-      <div className="toolbar">
-        <div className="searchBox"><Search size={17} /><input readOnly value="" placeholder="Search customers by name, account, or case..." /></div>
-        <span className="toolbarText">2 verified records</span>
+
+      <div className="cdp-stats">
+        <Metric icon={Users} label="Customer records" value={String(customers.length)} tone="blue" detail="Verified by National ID and PIN" />
+        <Metric icon={ShieldCheck} label="Active cards" value={String(activeCards)} tone="green" detail={`${customers.length - activeCards} need attention`} />
+        <Metric icon={Wallet} label="Total balance" value={formatSar(totalBalance)} tone="ink" detail="Across all verified accounts" />
       </div>
-      <div className="knowledgeGrid customerGrid">
-        {demoCustomers.map((customer) => (
-          <article className="knowledgeCard" key={customer.account}>
-            <div className="cardTop"><span>{customer.account}</span><small>{customer.card}</small></div>
-            <h3>{customer.name}</h3>
-            <dl className="dataList">
-              <div><dt>National ID</dt><dd>{customer.nationalId}</dd></div>
-              <div><dt>PIN</dt><dd>{customer.pin}</dd></div>
-              <div><dt>Balance</dt><dd>{customer.balance}</dd></div>
-            </dl>
-            <p>Latest transactions: {customer.transactions.join("; ")}.</p>
-          </article>
-        ))}
+
+      <div className="cdp-toolbar">
+        <div className="searchBox cdp-search">
+          <Search size={17} />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name, account number or record ID..." aria-label="Search customers" />
+        </div>
+        <div className="cdp-chips" role="group" aria-label="Filter by card status">
+          {(["All", ...cardStatusOptions] as const).map((item) => (
+            <button key={item} type="button" className={filter === item ? "active" : ""} aria-pressed={filter === item} onClick={() => setFilter(item)}>
+              {item}
+            </button>
+          ))}
+        </div>
+        <button className="ghostButton" type="button" onClick={loadCustomers}><RefreshCw size={16} /> Refresh</button>
       </div>
+
+      {notice && <div className="cdp-notice" role="status"><CheckCircle2 size={18} /> {notice}</div>}
+
+      {status === "loading" && <div className="surface cdp-empty">Loading customer records...</div>}
+      {status === "error" && (
+        <div className="surface cdp-empty cdp-error">
+          <AlertTriangle size={20} /> Could not load customers ({loadError}). Make sure the API server is running.
+        </div>
+      )}
+
+      {status === "ready" && (
+        <div className="cdp-layout">
+          <section className="surface cdp-list" aria-label="Customer list">
+            <SectionHeader title="Records" action={`${visible.length} shown`} />
+            {visible.length === 0 && <p className="cdp-muted">No customers match this search.</p>}
+            {visible.map((customer) => (
+              <button key={customer.id} type="button" className={`cdp-row ${selected?.id === customer.id ? "active" : ""}`} onClick={() => chooseCustomer(customer.id)}>
+                <span className="cdp-avatar">{initialsOf(customer.name)}</span>
+                <span className="cdp-row-text">
+                  <strong>{customer.name}</strong>
+                  <small>{customer.accountNumber}</small>
+                </span>
+                <span className={`cdp-badge ${cardTone[customer.cardStatus]}`}>{customer.cardStatus}</span>
+              </button>
+            ))}
+          </section>
+
+          {selected && (
+            <article className="surface cdp-detail">
+              <header className="cdp-hero">
+                <span className="cdp-avatar large">{initialsOf(selected.name)}</span>
+                <div>
+                  <h3>{selected.name}</h3>
+                  <p>{selected.accountNumber} · {selected.id}</p>
+                </div>
+                {!editing && (
+                  <button className="primaryButton" type="button" onClick={startEdit}><Pencil size={16} /> Edit profile</button>
+                )}
+              </header>
+
+              {editing && draft ? (
+                <form className="cdp-form" onSubmit={saveEdit}>
+                  <div className="cdp-grid2">
+                    <label>
+                      Full name
+                      <input required minLength={2} maxLength={80} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+                    </label>
+                    <label>
+                      Account number
+                      <input required maxLength={20} value={draft.accountNumber} onChange={(event) => setDraft({ ...draft, accountNumber: event.target.value })} />
+                    </label>
+                    <label>
+                      Balance (SAR)
+                      <input required type="number" min="0" step="0.01" value={draft.balance} onChange={(event) => setDraft({ ...draft, balance: event.target.value })} />
+                    </label>
+                    <label>
+                      Card status
+                      <select value={draft.cardStatus} onChange={(event) => setDraft({ ...draft, cardStatus: event.target.value as CardStatus })}>
+                        {cardStatusOptions.map((option) => <option key={option}>{option}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      National ID <small>{`leave blank to keep ${selected.nationalId}`}</small>
+                      <input inputMode="numeric" maxLength={14} placeholder="10 digits" value={draft.nationalId} onChange={(event) => setDraft({ ...draft, nationalId: event.target.value })} />
+                    </label>
+                    <label>
+                      New PIN <small>{selected.hasPin ? "leave blank to keep current" : "not set yet"}</small>
+                      <input inputMode="numeric" type="password" autoComplete="new-password" maxLength={4} placeholder="4 digits" value={draft.pin} onChange={(event) => setDraft({ ...draft, pin: event.target.value })} />
+                    </label>
+                    <label className="cdp-full">
+                      Recent transactions <small>one per line, up to 5</small>
+                      <textarea rows={5} value={draft.transactions} onChange={(event) => setDraft({ ...draft, transactions: event.target.value })} />
+                    </label>
+                  </div>
+                  {formError && <p className="cdp-form-error" role="alert"><AlertTriangle size={16} /> {formError}</p>}
+                  <div className="cdp-actions">
+                    <button className="ghostButton" type="button" onClick={cancelEdit} disabled={saving}><X size={16} /> Cancel</button>
+                    <button className="primaryButton" type="submit" disabled={saving}><Save size={16} /> {saving ? "Saving..." : "Save changes"}</button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <dl className="cdp-facts">
+                    <div>
+                      <dt><Wallet size={15} /> Balance</dt>
+                      <dd>{selected.balance}</dd>
+                    </div>
+                    <div>
+                      <dt><CreditCard size={15} /> Card</dt>
+                      <dd><span className={`cdp-badge ${cardTone[selected.cardStatus]}`}>{selected.cardStatus}</span></dd>
+                    </div>
+                    <div>
+                      <dt><Shield size={15} /> National ID</dt>
+                      <dd>{selected.nationalId}</dd>
+                    </div>
+                    <div>
+                      <dt><Lock size={15} /> PIN</dt>
+                      <dd>{selected.hasPin ? "Set (hidden)" : "Not set"}</dd>
+                    </div>
+                  </dl>
+                  <h4 className="cdp-subhead"><History size={16} /> Recent activity</h4>
+                  <ol className="cdp-timeline">
+                    {selected.lastTransactions.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}
+                  </ol>
+                </>
+              )}
+            </article>
+          )}
+        </div>
+      )}
+
       <section className="surface">
         <SectionHeader title="Verification Flow" action="Voice agent" />
-        <div className="signalList">
-          <Signal icon={Shield} title="Step 1" text="Customer asks for account data, such as balance or transactions." />
-          <Signal icon={UserCheck} title="Step 2" text="The system asks for National ID, then the 4-digit PIN." />
-          <Signal icon={Headphones} title="Step 3" text="If verification fails three times, the call is transferred to an employee." />
-        </div>
+        <ol className="cdp-steps">
+          <li><span>1</span><strong>Request</strong><p>Customer asks for balance, transactions or card status.</p></li>
+          <li><span>2</span><strong>Identify</strong><p>The system asks for the 10-digit National ID, then the 4-digit PIN.</p></li>
+          <li><span>3</span><strong>Escalate</strong><p>Three failed attempts transfer the call to a bank employee.</p></li>
+        </ol>
       </section>
     </section>
   );
