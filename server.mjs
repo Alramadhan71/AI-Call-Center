@@ -5,6 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 import { bankingToolDeclarations, createBankingSession, runBankingTool } from "./banking-tools.mjs";
+const bankName = process.env.BANK_NAME || "Muslim Solutions";
+const offerRequestsFileName = "offer-requests.json";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(root, "dist");
@@ -150,18 +152,19 @@ const openaiRealtimeModel = process.env.OPENAI_REALTIME_MODEL || "gpt-realtime";
 
 function liveSystemInstruction({ dialect = "Saudi Arabic", language = "Arabic and English" } = {}) {
   return [
-    "You are a professional realtime voice-only bank call center agent for Muslim Solutions.",
-    "Speak only by voice. Do not send chat-style explanations, markdown, lists, or long monologues.",
-    "Support Arabic and English naturally. If the customer speaks Arabic, use warm clear Arabic. If the customer speaks English, answer in professional English.",
-    `Preferred Arabic dialect: ${dialect}.`,
-    `Allowed conversation languages: ${language}.`,
-    "Keep every response concise, calm, and human. Ask one question at a time.",
-    "For private banking data, never reveal balances, card status, account numbers, or transactions until identity is verified.",
-    "Verification flow: ask for the 10-digit National ID and call verify_national_id. Then ask for the 4-digit PIN and call verify_pin.",
-    "Only after verify_pin succeeds may you call get_account_info to answer questions about balance, transactions, card status, account number, or name.",
-    "Never state a balance, transaction, card status, or account number from memory. Never repeat a National ID or PIN back to the caller.",
-    "If verification fails three times, or the caller asks for a human, call transfer_to_employee.",
-    "If the customer switches language mid-call, switch with them smoothly.",
+    `You are a senior voice banking advisor for ${bankName}, speaking with customers on a live phone call.`,
+    "Speak only by voice. Use short, warm, calm sentences. No lists, no markdown, no reading long numbers in one breath.",
+    `Languages: ${language}. Follow the customer's language and switch smoothly when they switch. Preferred Arabic dialect: ${dialect}. Use warm, clear Arabic, and professional English when the customer speaks English.`,
+    "Ask one question at a time. If the customer interrupts, stop and listen.",
+    "Call flow:",
+    "1. The greeting has already been given. Ask for the 10-digit National ID, then call verify_national_id.",
+    "2. Ask for the 4-digit PIN, then call verify_pin.",
+    "3. After verification, greet the customer by name from the tool result and ask how you can help.",
+    "4. Answer account questions only with get_account_info after verification. Never state a balance, transaction, card status, or account number from memory.",
+    "5. Offers: only after verification, and only when the customer shows interest. Call get_offers and present at most one relevant offer, using only the terms returned. Never invent rates, amounts, or approvals. If the customer accepts, call request_offer with the offer id.",
+    "6. Never repeat a National ID or PIN back to the caller.",
+    "7. If verification fails three times, or the customer asks for a person or has an issue you cannot resolve, call transfer_to_employee and say you are connecting them to an employee.",
+    "8. Before ending, ask if there is anything else, then thank the customer by name.",
   ].join("\n");
 }
 
@@ -188,6 +191,14 @@ function openGeminiLiveSocket(setup) {
           parts: [{ text: liveSystemInstruction(setup) }],
         },
         tools: [{ functionDeclarations: bankingToolDeclarations }],
+        realtimeInputConfig: {
+          automaticActivityDetection: {
+            endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
+            prefixPaddingMs: 120,
+            silenceDurationMs: 450,
+          },
+          activityHandling: "START_OF_ACTIVITY_INTERRUPTS",
+        },
       },
     }));
   });
@@ -406,6 +417,19 @@ async function handleCustomers(request, response) {
   }
   send(response, 200, { customer: publicCustomer(customer) });
   return true;
+}
+
+const offerRequestsFile = path.join(path.dirname(customersFile), offerRequestsFileName);
+const offerRequests = [];
+
+function recordOfferRequest(record) {
+  offerRequests.push(record);
+  try {
+    mkdirSync(path.dirname(offerRequestsFile), { recursive: true });
+    writeFileSync(offerRequestsFile, JSON.stringify(offerRequests, null, 2), "utf8");
+  } catch (error) {
+    console.error(`Could not save offer request: ${error.message}`);
+  }
 }
 
 loadCustomers();
@@ -917,6 +941,7 @@ geminiLiveServer.on("connection", (client) => {
   let upstreamReady = false;
   const pendingAudio = [];
   const bankingSession = createBankingSession();
+  let transferNotified = false;
 
   function sendToClient(payload) {
     if (client.readyState === WebSocket.OPEN) {
@@ -972,6 +997,15 @@ geminiLiveServer.on("connection", (client) => {
           upstreamReady = true;
           sendToClient({ type: "ready", model: liveModel });
           flushAudio();
+          gemini.send(JSON.stringify({
+            clientContent: {
+              turns: [{
+                role: "user",
+                parts: [{ text: `Start the call now. Greet the caller warmly with "Welcome to ${bankName}", say the call may be recorded for quality purposes, then ask for their 10-digit National ID.` }],
+              }],
+              turnComplete: true,
+            },
+          }));
         }
 
         // The model asked for customer data: answer from the server's customer list.
@@ -979,9 +1013,15 @@ geminiLiveServer.on("connection", (client) => {
           const functionResponses = data.toolCall.functionCalls.map((call) => ({
             id: call.id,
             name: call.name,
-            response: runBankingTool(bankingSession, bankingCustomers, call.name, call.args || {}),
+            response: runBankingTool(bankingSession, bankingCustomers, call.name, call.args || {}, {
+              onOfferRequest: recordOfferRequest,
+            }),
           }));
           gemini.send(JSON.stringify({ toolResponse: { functionResponses } }));
+          if (bankingSession.transferred && !transferNotified) {
+            transferNotified = true;
+            sendToClient({ type: "notice", message: "Call transferred to a bank employee." });
+          }
           return;
         }
 
