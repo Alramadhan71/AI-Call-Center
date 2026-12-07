@@ -20,6 +20,7 @@ RUN npm ci --omit=dev
 
 COPY --from=build /app/dist ./dist
 COPY server.mjs ./server.mjs
+COPY banking-tools.mjs ./banking-tools.mjs
 
 EXPOSE 8787
 
