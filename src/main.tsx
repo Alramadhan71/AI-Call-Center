@@ -259,7 +259,14 @@ function Header({ onHome, onLogout, role, theme, onToggleTheme }: { onHome: () =
   );
 }
 
+const ADMIN_USERNAME = "Admin";
+const ADMIN_PASSWORD = "Admin";
+
 function LoginScreen({ onLogin, theme, onToggleTheme }: { onLogin: (role: Role) => void; theme: ThemeMode; onToggleTheme: () => void }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+
   return (
     <div className="loginScreen">
       <HeaderPreview theme={theme} onToggleTheme={onToggleTheme} />
@@ -282,12 +289,25 @@ function LoginScreen({ onLogin, theme, onToggleTheme }: { onLogin: (role: Role) 
             <h2>Sign in to AI Broker</h2>
             <p>Choose the correct workspace for final operational review.</p>
           </div>
-          <div className="loginFields">
-            <label>Email<input value="admin@aibroker.local" readOnly /></label>
-            <label>Password<input value="••••••••••" readOnly type="password" /></label>
-          </div>
-          <button className="primaryButton" onClick={() => onLogin("admin")}><Shield size={18} /> Continue as Admin</button>
-          <button className="secondaryButton" onClick={() => onLogin("employee")}><Headphones size={18} /> Continue as Employee</button>
+          <form
+            className="loginForm"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (username.trim() === ADMIN_USERNAME && password === ADMIN_PASSWORD) {
+                setError("");
+                onLogin("admin");
+              } else {
+                setError("Invalid username or password.");
+              }
+            }}
+          >
+            <div className="loginFields">
+              <label>Username<input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required /></label>
+              <label>Password<input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete="current-password" required /></label>
+            </div>
+            {error && <p className="loginError" role="alert">{error}</p>}
+            <button className="primaryButton" type="submit"><Shield size={18} /> Sign in as Admin</button>
+          </form>
           <small className="loginNote">Demo authentication is enabled for local delivery review.</small>
         </div>
       </section>
