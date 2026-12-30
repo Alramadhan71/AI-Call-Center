@@ -153,7 +153,13 @@ function recordFailure(session, result) {
 }
 
 // ctx.onOfferRequest(record) is called when a verified customer accepts an offer.
+// ctx.checkPin(customer, pin) compares a spoken PIN with the stored one.
 export function runBankingTool(session, customers, name, args = {}, ctx = {}) {
+  // After three failures nothing can unlock this call, not even the right PIN.
+  if (name.startsWith("verify_") && session.attempts >= maxAttempts) {
+    return { verified: false, transferred: true, message: "Verification is locked for this call. Transfer the caller to an employee." };
+  }
+
   if (name === "verify_national_id") {
     const id = digitsOnly(args.national_id);
     const customer = customers.find((item) => item.nationalId === id);
@@ -166,7 +172,8 @@ export function runBankingTool(session, customers, name, args = {}, ctx = {}) {
   if (name === "verify_pin") {
     const customer = customers.find((item) => item.id === session.pendingId);
     if (!customer) return { verified: false, message: "Ask for the National ID first." };
-    if (digitsOnly(args.pin) === customer.pin) {
+    const pin = digitsOnly(args.pin);
+    if (ctx.checkPin ? ctx.checkPin(customer, pin) : pin === customer.pin) {
       session.verifiedId = customer.id;
       session.pendingId = null;
       session.attempts = 0;

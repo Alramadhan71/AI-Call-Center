@@ -8,9 +8,12 @@
     "api": "node server.mjs",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5174",
+    "typecheck": "tsc --noEmit",
+    "reset-admin": "node server.mjs --reset-admin",
     "test": "node --test"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-sans-arabic": "^6.0.1",
     "@types/react": "^19.2.16",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "latest",

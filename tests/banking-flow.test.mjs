@@ -104,3 +104,12 @@ test("demo offers are generated with two or three offers and real-looking terms"
     }
   }
 });
+
+test("the right PIN cannot unlock a call after three failures", () => {
+  const customers = makeCustomers();
+  const session = createBankingSession();
+  runBankingTool(session, customers, "verify_national_id", { national_id: "1234567890" });
+  for (let attempt = 0; attempt < 3; attempt += 1) runBankingTool(session, customers, "verify_pin", { pin: "0000" });
+  assert.equal(runBankingTool(session, customers, "verify_pin", { pin: "4321" }).verified, false);
+  assert.match(runBankingTool(session, customers, "get_account_info", { field: "balance" }).error, /not verified/);
+});
