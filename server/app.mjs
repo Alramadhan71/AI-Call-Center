@@ -80,6 +80,9 @@ async function serveStatic(request, response, distDir) {
   createReadStream(target).pipe(response);
 }
 
+// The browser's getTimezoneOffset(), kept within real time zones.
+const offsetOf = (query) => Math.max(-900, Math.min(900, Number(query.get("offset")) || 0));
+
 export function createApp({ dataDir, distDir, env = {} }) {
   const store = createStore(dataDir);
   const demo = env.DEMO_DATA === "true";
@@ -226,10 +229,9 @@ export function createApp({ dataDir, distDir, env = {} }) {
     })],
     ["GET", /^\/api\/overview$/, "admin", ({ query }) => {
       const days = [1, 7, 30].includes(Number(query.get("days"))) ? Number(query.get("days")) : 1;
-      const offset = Math.max(-900, Math.min(900, Number(query.get("offset")) || 0));
-      return overview(store, days, offset);
+      return overview(store, days, offsetOf(query));
     }],
-    ["GET", /^\/api\/performance$/, "any", ({ user, query }) => performance(store, user.id, [7, 30].includes(Number(query.get("days"))) ? Number(query.get("days")) : 1)],
+    ["GET", /^\/api\/performance$/, "any", ({ user, query }) => performance(store, user.id, [7, 30].includes(Number(query.get("days"))) ? Number(query.get("days")) : 1, offsetOf(query))],
 
     ["GET", /^\/api\/customers$/, "admin", () => ({ customers: store.customers.map(publicCustomer) })],
     ["POST", /^\/api\/customers$/, "admin", ({ body }) => {

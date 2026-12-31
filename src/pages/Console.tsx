@@ -2,12 +2,13 @@ import { ArrowRightLeft, Mic, MicOff, PhoneOff, Plus, Settings2 } from "lucide-r
 import { useEffect, useRef, useState } from "react";
 import { api, useApi } from "../api";
 import { clock, useI18n } from "../i18n";
+import { Orb } from "../orb";
 import type { Settings, User } from "../types";
 import { Avatar, Badge, CallBadge, Empty, Errors, Field, Form, Link, Loaded, PageHead, Select, Sheet, StageTrack, Transcript, useCallText, useToast } from "../ui";
 import { useVoice } from "../voice";
 import { TicketSheet } from "./Tickets";
 
-const dialects = ["Saudi Arabic", "Gulf Arabic", "Egyptian Arabic", "Levantine Arabic", "Modern Standard Arabic"];
+export const dialects = ["Saudi Arabic", "Gulf Arabic", "Egyptian Arabic", "Levantine Arabic", "Modern Standard Arabic"];
 
 export function ConsolePage({ user }: { user: User }) {
   const { t, code } = useI18n();
@@ -31,9 +32,9 @@ export function ConsolePage({ user }: { user: User }) {
       <PageHead title={t("nav.console")} lead={t("co.lead")}><button className="button" onClick={() => setSheet("settings")} disabled={!settings.data}><Settings2 size={18} /> {t("co.settings")}</button></PageHead>
       {!user.voiceReady && <section className="panel"><Empty title={t("co.notReady")} text={t("co.notReadyText")} /></section>}
       <Errors codes={voice.error ? [voice.error] : null} />
-      <StageTrack stage={voice.stage} verified={voice.verified} idle={idle && !voice.ended} />
       <div className="console">
-        <section className={`panel callPanel ${voice.state}`}>
+        <section className={`panel hero callPanel ${voice.state}`}>
+          <StageTrack stage={voice.stage} verified={voice.verified} idle={idle && !voice.ended} />
           {idle && voice.ended ? (
             <div className="afterCall">
               <h2>{t("co.ended")}</h2><CallBadge status={voice.ended.status} /><p>{summary(voice.ended)}</p><small><bdi>{clock(voice.ended.durationSec)}</bdi></small>
@@ -43,7 +44,7 @@ export function ConsolePage({ user }: { user: User }) {
             </div>
           ) : (
             <>
-              <Meter />
+              <Orb>{voice.muted ? <MicOff size={54} strokeWidth={1.6} /> : <Mic size={54} strokeWidth={1.6} />}</Orb>
               <div className="callState" role="status"><strong>{code("co", status)}</strong>{idle ? <span>{t("co.idleText")}</span> : <bdi>{clock(voice.seconds)}</bdi>}</div>
               {voice.attemptsLeft !== null && <Badge tone="amber">{t("co.attempts", { n: voice.attemptsLeft })}</Badge>}
               {voice.offerSaved && <Badge tone="green">{t("co.offerSaved")}</Badge>}
@@ -61,7 +62,7 @@ export function ConsolePage({ user }: { user: User }) {
           )}
         </section>
         <section className="panel linesPanel"><h2>{t("calls.transcript")}</h2><div className="linesBox">{voice.lines.length ? <Transcript lines={voice.lines} /> : <p className="muted">{t("co.transcriptEmpty")}</p>}<div ref={bottom} /></div></section>
-        <section className="panel">
+        <section className="panel callerPanel">
           <h2>{t("co.customer")}</h2>
           {voice.customer ? (
             <>
@@ -75,31 +76,6 @@ export function ConsolePage({ user }: { user: User }) {
       {sheet === "ticket" && voice.ended && <TicketSheet user={user} call={voice.ended} onClose={() => setSheet(null)} onSaved={() => {}} />}
     </>
   );
-}
-
-const shape = [0.35, 0.6, 0.85, 1, 0.75, 1, 0.85, 0.6, 0.35];
-
-// Drawn outside React state: the level changes many times a second.
-function Meter() {
-  const { state, level } = useVoice();
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let frame = 0;
-    let shown = 0;
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const draw = (time: number) => {
-      const target = state === "speaking" ? (calm ? 0.6 : 0.55 + 0.3 * Math.sin(time / 180)) : state === "listening" ? level.current : 0;
-      shown += (target - shown) * 0.2;
-      [...box.current!.children].forEach((bar, index) => {
-        const wave = calm || state !== "speaking" ? 1 : 0.75 + 0.25 * Math.sin(time / 130 + index * 1.3);
-        (bar as HTMLElement).style.transform = `scaleY(${0.08 + 0.92 * shown * shape[index] * wave})`;
-      });
-      frame = requestAnimationFrame(draw);
-    };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
-  }, [state]);
-  return <div className="meter" ref={box} aria-hidden="true">{shape.map((_, index) => <i key={index} />)}</div>;
 }
 
 function SettingsSheet({ settings, onClose, onSaved }: { settings: Settings; onClose: () => void; onSaved: () => Promise<void> }) {

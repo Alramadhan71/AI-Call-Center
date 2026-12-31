@@ -4,7 +4,7 @@ import { api, codesOf, useApi } from "../api";
 import { clock, useI18n } from "../i18n";
 import { navigate } from "../router";
 import type { Call, CallDetail, User } from "../types";
-import { CallBadge, Empty, Link, Loaded, PageHead, Pager, SearchBox, Select, Transcript, useCallText, useToast } from "../ui";
+import { Avatar, CallBadge, Empty, Link, Loaded, PageHead, Pager, SearchBox, Select, Transcript, useCallText, useToast } from "../ui";
 import { TicketSheet } from "./Tickets";
 
 const statuses = ["waiting", "in_progress", "resolved", "ai_resolved", "incomplete", "failed"];
@@ -80,7 +80,7 @@ function CallList({ query }: { query: URLSearchParams }) {
                 <thead><tr><th>{t("calls.customer")}</th><th>{t("calls.topics")}</th><th>{t("calls.status")}</th><th>{t("calls.owner")}</th><th>{t("calls.duration")}</th><th>{t("calls.started")}</th></tr></thead>
                 <tbody>{calls.map((call) => (
                   <tr key={call.id} onClick={() => navigate(`/calls/${call.id}`)}>
-                    <td className="lead"><Link to={`/calls/${call.id}`}><span dir="auto">{name(call)}</span></Link><small><bdi>{call.id}</bdi>{call.language && ` · ${code("lang", call.language)}`}</small></td>
+                    <td className="lead"><div className="person"><Avatar name={name(call)} tone={call.status === "waiting" ? "amber" : ""} /><div><Link to={`/calls/${call.id}`}><span dir="auto">{name(call)}</span></Link><small><bdi>{call.id}</bdi>{call.language && ` · ${code("lang", call.language)}`}</small></div></div></td>
                     <td data-label={t("calls.topics")}>{topics(call)}</td><td data-label={t("calls.status")}><CallBadge status={call.status} /></td>
                     <td className="wideCell" data-label={t("calls.owner")}><span dir="auto">{call.ownerName ?? "—"}</span></td><td className="wideCell" data-label={t("calls.duration")}><bdi>{clock(call.durationSec)}</bdi></td><td data-label={t("calls.started")}>{when(call.startedAt)}</td>
                   </tr>
@@ -131,7 +131,7 @@ function CallRecord({ id, user }: { id: string; user: User }) {
           return (
             <>
               <PageHead title={name(call)} lead={call.id}><CallBadge status={call.status} /></PageHead>
-              <div className="split wideStart">
+              <div className="split wideStart fill">
                 <section className="panel"><h2>{t("calls.transcript")}</h2><TranscriptOf detail={detail} /></section>
                 <section className="panel stack">
                   <div className="block"><h3>{t("calls.summary")}</h3><p>{summary(call)}</p></div>

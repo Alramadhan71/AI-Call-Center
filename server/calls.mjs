@@ -173,12 +173,25 @@ export function overview(store, days, offset, now = Date.now()) {
   };
 }
 
-export function performance(store, userId, days, now = Date.now()) {
-  const from = now - days * 86_400_000;
+export function performance(store, userId, days, offset = 0, now = Date.now()) {
+  const day = 86_400_000;
+  const from = now - days * day;
   const since = (value) => value && Date.parse(value) >= from;
   const taken = store.calls.filter((call) => call.ownerId === userId && since(call.takenAt));
   const tickets = store.tickets.filter((ticket) => ticket.ownerId === userId);
+  // The chart always covers whole days in the viewer's time zone, a week at least.
+  const shift = offset * 60_000;
+  const length = Math.max(days, 7);
+  const first = Math.floor((now - shift) / day) * day + shift - (length - 1) * day;
+  const daily = Array.from({ length }, (_, index) => ({ at: new Date(first + index * day).toISOString(), taken: 0, resolved: 0 }));
+  for (const call of store.calls) {
+    if (call.ownerId !== userId) continue;
+    const slot = (value) => daily[Math.floor((Date.parse(value) - first) / day)];
+    if (call.takenAt && slot(call.takenAt)) slot(call.takenAt).taken += 1;
+    if (call.status === "resolved" && call.resolvedAt && slot(call.resolvedAt)) slot(call.resolvedAt).resolved += 1;
+  }
   return {
+    daily,
     taken: taken.length,
     resolved: store.calls.filter((call) => call.ownerId === userId && call.status === "resolved" && since(call.resolvedAt)).length,
     openCases: store.calls.filter((call) => call.ownerId === userId && call.status === "in_progress").length,

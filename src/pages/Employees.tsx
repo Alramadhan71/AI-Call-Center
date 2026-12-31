@@ -26,21 +26,27 @@ export function EmployeesPage({ user }: { user: User }) {
         {({ employees }) => {
           const visible = employees.filter((item) => (!department || item.department === department) && `${item.name} ${item.login}`.toLowerCase().includes(search.trim().toLowerCase()))
             .sort((a, b) => Number(b.active) - Number(a.active));
+          const active = employees.filter((item) => item.active);
+          const sum = (key: "openCases" | "openTickets" | "resolved") => active.reduce((total, item) => total + item[key], 0);
+          const numbers = [[t("em.availableNow"), active.filter((item) => item.status === "available" && !item.pending).length], [t("pf.openCases"), sum("openCases")], [t("pf.openTickets"), sum("openTickets")], [t("em.resolved"), sum("resolved")]];
           if (!visible.length) return <section className="panel"><Empty title={t("em.noMatch")} /></section>;
           return (
+            <>
+            <section className="stats">{numbers.map(([label, value]) => <div key={label}><span>{label}</span><strong><bdi>{value}</bdi></strong></div>)}</section>
             <div className="tableWrap">
               <table className="records">
-                <thead><tr><th>{t("em.name")}</th><th>{t("em.department")}</th><th>{t("em.status")}</th><th>{t("em.cases")}</th><th>{t("em.tickets")}</th><th>{t("em.resolved")}</th></tr></thead>
+                <thead><tr><th>{t("em.name")}</th><th>{t("em.department")}</th><th>{t("em.status")}</th><th>{t("em.load")}</th><th>{t("em.resolved")}</th></tr></thead>
                 <tbody>{visible.map((item) => (
                   <tr key={item.id} onClick={() => setEditing(item)} className={item.active ? "" : "off"}>
                     <td className="lead"><div className="person"><Avatar name={item.name} /><div><button className="textButton" dir="auto">{item.name}</button><small><bdi>{item.login}</bdi>{item.role === "admin" && ` · ${t("em.admin")}`}</small></div></div></td>
                     <td data-label={t("em.department")}>{code("dept", item.department)}</td>
                     <td data-label={t("em.status")}>{!item.active ? <Badge>{t("em.inactive")}</Badge> : item.pending ? <Badge tone="blue">{t("em.pending")}</Badge> : <Badge tone={tones[item.status]}>{code("availability", item.status)}</Badge>}</td>
-                    <td data-label={t("em.cases")}>{item.openCases}</td><td data-label={t("em.tickets")}>{item.openTickets}</td><td data-label={t("em.resolved")}>{item.resolved}</td>
+                    <td data-label={t("em.load")}><Load cases={item.openCases} tickets={item.openTickets} /></td><td data-label={t("em.resolved")}>{item.resolved}</td>
                   </tr>
                 ))}</tbody>
               </table>
             </div>
+            </>
           );
         }}
       </Loaded>
@@ -53,6 +59,12 @@ export function EmployeesPage({ user }: { user: User }) {
       )}
     </>
   );
+}
+
+function Load({ cases, tickets }: { cases: number; tickets: number }) {
+  const { t } = useI18n();
+  if (!cases && !tickets) return <span className="muted">{t("em.free")}</span>;
+  return <div className="load"><span aria-hidden="true">{Array.from({ length: Math.min(12, cases + tickets) }, (_, index) => <i key={index} className={index < cases ? "case" : ""} />)}</span><small>{t("em.loadOf", { cases, tickets })}</small></div>;
 }
 
 function EmployeeSheet({ employee, self, onClose, onSaved, onPassword }: { employee: Employee | null; self: boolean; onClose: () => void; onSaved: () => Promise<void>; onPassword: (name: string, value: string) => void }) {

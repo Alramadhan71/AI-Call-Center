@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Pencil, Phone, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api, codesOf, useApi } from "../api";
 import { clock, useI18n } from "../i18n";
@@ -36,6 +36,7 @@ export function CustomersPage({ id, query }: { id: string; query: URLSearchParam
           {({ customers }) => {
             const visible = customers.filter((item) => (!card || item.cardStatus === card) && `${item.name} ${item.accountNumber} ${item.phone}`.toLowerCase().includes(search.trim().toLowerCase()));
             const selected = customers.find((item) => item.id === id);
+            const preview = selected ?? visible[0];
             if (!customers.length) return <section className="panel"><Empty title={t("cu.empty")} text={t("cu.emptyText")} /></section>;
             return (
               <div className={selected ? "split master chosen" : "split master"}>
@@ -44,11 +45,11 @@ export function CustomersPage({ id, query }: { id: string; query: URLSearchParam
                   <Select bare label={t("cu.card")} value={card} onChange={setCard} options={[["", `${t("cu.card")}: ${t("ui.all")}`], ...cardStatuses.map((item): [string, string] => [item, code("cu", item)])]} />
                   {visible.length === 0 && <p className="muted">{t("cu.noMatch")}</p>}
                   {visible.map((item) => (
-                    <Link key={item.id} to={`/customers/${item.id}`} current={item.id === id} className="row"><Avatar name={item.name} /><span className="rowText"><strong dir="auto">{item.name}</strong><small><bdi>{item.accountNumber}</bdi></small></span>{item.cardStatus !== "Active" && <Badge tone={cardTones[item.cardStatus]}>{code("cu", item.cardStatus)}</Badge>}</Link>
+                    <Link key={item.id} to={`/customers/${item.id}`} current={item.id === preview?.id} className="row"><Avatar name={item.name} /><span className="rowText"><strong dir="auto">{item.name}</strong><small><bdi>{item.accountNumber}</bdi></small></span>{item.cardStatus !== "Active" && <Badge tone={cardTones[item.cardStatus]}>{code("cu", item.cardStatus)}</Badge>}</Link>
                   ))}
                 </section>
                 <div className="masterDetail">
-                  {selected ? <><Link to="/customers" className="backLink narrowOnly"><Back size={18} /> {t("nav.customers")}</Link><Record key={selected.id} customer={selected} requests={requests} onEdit={() => setEditing(selected)} /></> : <section className="panel"><Empty title={t("cu.pick")} /></section>}
+                  {preview ? <><Link to="/customers" className="backLink narrowOnly"><Back size={18} /> {t("nav.customers")}</Link><Record key={preview.id} customer={preview} requests={requests} onEdit={() => setEditing(preview)} /></> : <section className="panel"><Empty title={t("cu.pick")} /></section>}
                 </div>
               </div>
             );
@@ -63,34 +64,35 @@ export function CustomersPage({ id, query }: { id: string; query: URLSearchParam
 function Record({ customer, requests, onEdit }: { customer: Customer; requests: ReturnType<typeof useApi<Requests>>; onEdit: () => void }) {
   const { t, code, when } = useI18n();
   const { topics } = useCallText();
-  const [tab, setTab] = useState<"summary" | "transactions" | "offers" | "calls">("summary");
-  const calls = useApi<{ calls: Call[] }>(tab === "calls" ? `/api/calls?customer=${customer.id}` : null);
+  const calls = useApi<{ calls: Call[] }>(`/api/calls?customer=${customer.id}`);
   const own = requests.data?.requests.filter((item) => item.customerId === customer.id) ?? [];
   return (
-    <section className="panel stack">
-      <header className="caseHead"><Avatar name={customer.name} /><div><h2 dir="auto">{customer.name}</h2><small><bdi>{customer.accountNumber}</bdi></small></div><button className="button" onClick={onEdit}><Pencil size={16} /> {t("ui.edit")}</button></header>
-      <Segmented label={customer.name} value={tab} onChange={setTab} options={(["summary", "transactions", "offers", "calls"] as const).map((value) => ({ value, label: code("cu", value) }))} />
-      {tab === "summary" && (
-        <dl className="facts">
-          <div className="main"><dt>{t("cu.balance")}</dt><dd><bdi>{customer.balance}</bdi></dd></div>
-          <div><dt>{t("cu.card")}</dt><dd><Badge tone={cardTones[customer.cardStatus]}>{code("cu", customer.cardStatus)}</Badge></dd></div>
-          <div><dt>{t("cu.phone")}</dt><dd><bdi>{customer.phone || "—"}</bdi></dd></div>
-          <div><dt>{t("cu.nationalId")}</dt><dd><bdi>{customer.nationalId}</bdi></dd></div>
-          <div><dt>{t("cu.pin")}</dt><dd>{t(customer.hasPin ? "cu.pinSet" : "cu.pinMissing")}</dd></div>
-        </dl>
-      )}
-      {tab === "transactions" && (customer.lastTransactions.length === 0 ? <p className="muted">{t("cu.noTransactions")}</p> : (
-        <ul className="ledger">{customer.lastTransactions.map((item, index) => { const { what, amount } = splitTransaction(item); return <li key={index}><span dir="auto">{what}</span><bdi>{amount}</bdi></li>; })}</ul>
-      ))}
-      {tab === "offers" && (
-        <>
-          {customer.offers.length === 0 && <p className="muted">{t("cu.noOffers")}</p>}
-          <ul className="offers">{customer.offers.map((offer) => <li key={offer.id}><strong dir="auto">{offer.title}</strong><p dir="auto">{offer.terms}</p></li>)}</ul>
-          {own.length > 0 && <div className="block"><h3>{t("cu.requests")}</h3><RequestRows items={own} onChange={requests.reload} /></div>}
-        </>
-      )}
-      {tab === "calls" && <Loaded from={calls}>{(data) => data.calls.length === 0 ? <p className="muted">{t("cu.noCalls")}</p> : <div>{data.calls.map((call) => <Link key={call.id} to={`/calls/${call.id}`} className="row"><span className="rowText"><strong>{topics(call)}</strong><small>{when(call.startedAt)} · <bdi>{clock(call.durationSec)}</bdi></small></span><CallBadge status={call.status} /></Link>)}</div>}</Loaded>}
-    </section>
+    <div className="record">
+      <section className="panel recordHead">
+        <div>
+          <div className="person"><Avatar name={customer.name} /><div><h2 dir="auto">{customer.name}</h2><small><bdi>{customer.accountNumber}</bdi></small></div></div>
+          <div className="caseActions">
+            {customer.phone && <a className="button primary" href={`tel:${customer.phone.replace(/[^\d+]/g, "")}`}><Phone size={17} /> <bdi>{customer.phone}</bdi></a>}
+            <button className="button" onClick={onEdit}><Pencil size={16} /> {t("ui.edit")}</button>
+          </div>
+        </div>
+        <div className="balance"><span>{t("cu.balance")}</span><strong><bdi>{customer.balance}</bdi></strong><Badge tone={cardTones[customer.cardStatus]}>{t("cu.card")}: {code("cu", customer.cardStatus)}</Badge></div>
+      </section>
+      <section className="panel"><h2>{t("cu.calls")}</h2><Loaded from={calls}>{(data) => data.calls.length === 0 ? <p className="muted">{t("cu.noCalls")}</p> : <div>{data.calls.slice(0, 6).map((call) => <Link key={call.id} to={`/calls/${call.id}`} className="row"><span className="rowText"><strong>{topics(call)}</strong><small>{when(call.startedAt)} · <bdi>{clock(call.durationSec)}</bdi></small></span><CallBadge status={call.status} /></Link>)}</div>}</Loaded></section>
+      <section className="panel">
+        <h2>{t("cu.transactions")}</h2>
+        {customer.lastTransactions.length === 0 ? <p className="muted">{t("cu.noTransactions")}</p>
+          : <ul className="ledger">{customer.lastTransactions.map((item, index) => { const { what, amount } = splitTransaction(item); return <li key={index}><span dir="auto">{what}</span><bdi>{amount}</bdi></li>; })}</ul>}
+        <h2 className="second">{t("cu.verify")}</h2>
+        <dl className="pairsList"><div><dt>{t("cu.nationalId")}</dt><dd><bdi>{customer.nationalId}</bdi></dd></div><div><dt>{t("cu.pin")}</dt><dd>{t(customer.hasPin ? "cu.pinSet" : "cu.pinMissing")}</dd></div></dl>
+      </section>
+      <section className="panel">
+        <h2>{t("cu.offers")}</h2>
+        {customer.offers.length === 0 && <p className="muted">{t("cu.noOffers")}</p>}
+        <ul className="offers">{customer.offers.map((offer) => <li key={offer.id}><strong dir="auto">{offer.title}</strong><p dir="auto">{offer.terms}</p></li>)}</ul>
+        {own.length > 0 && <><h2 className="second">{t("cu.requests")}</h2><RequestRows items={own} onChange={requests.reload} /></>}
+      </section>
+    </div>
   );
 }
 

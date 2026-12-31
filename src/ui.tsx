@@ -44,8 +44,8 @@ export function PriorityBadge({ priority }: { priority: Priority }) {
   return <Badge tone={priorityTones[priority]}>{code("tk", priority)}</Badge>;
 }
 
-export function Avatar({ name }: { name: string }) {
-  return <span className="avatar" aria-hidden="true">{name.split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</span>;
+export function Avatar({ name, tone = "" }: { name: string; tone?: "" | "amber" }) {
+  return <span className={`avatar ${tone}`} aria-hidden="true">{name.trim().charAt(0).toUpperCase()}</span>;
 }
 
 export function Empty({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
@@ -92,7 +92,7 @@ export function Select({ label, value, onChange, options, bare }: { label: strin
 
 // Side panel on wide screens and bottom sheet on phones. The browser's own
 // dialog keeps focus inside and closes on Escape.
-export function Sheet({ title, onClose, children, small }: { title: string; onClose: () => void; children: ReactNode; small?: boolean }) {
+export function Sheet({ title, onClose, children, small, kind = small ? "small" : "" }: { title: string; onClose: () => void; children: ReactNode; small?: boolean; kind?: "" | "small" | "menu" | "find" }) {
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -100,11 +100,11 @@ export function Sheet({ title, onClose, children, small }: { title: string; onCl
     const dialog = ref.current!;
     if (!dialog.open) dialog.showModal();
     // Start in the first field, except on phones where the keyboard would cover the form.
-    if (matchMedia("(min-width: 861px)").matches) dialog.querySelector<HTMLElement>(".form input, .form textarea")?.focus();
+    if (matchMedia("(min-width: 861px)").matches) dialog.querySelector<HTMLElement>(".form input, .form textarea, .finder input")?.focus();
     return () => dialog.close();
   }, []);
   return (
-    <dialog ref={ref} className={small ? "sheet small" : "sheet"} aria-labelledby={id} onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <dialog ref={ref} className={`sheet ${kind}`} aria-labelledby={id} onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (kind === "menu" || kind === "find") event.target === ref.current && onClose(); }}>
       <header><h2 id={id}>{title}</h2><button className="iconButton" onClick={onClose} aria-label={t("ui.close")}><X size={20} /></button></header>
       <div className="sheetBody">{children}</div>
     </dialog>

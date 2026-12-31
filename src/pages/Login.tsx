@@ -1,9 +1,9 @@
-import { Eye, EyeOff, Languages, Moon, Sun } from "lucide-react";
+import { Eye, EyeOff, Languages, Mic } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import { useI18n } from "../i18n";
-import type { Line, User } from "../types";
-import { Errors, Field, Form, StageTrack, Transcript, useAction } from "../ui";
+import type { User } from "../types";
+import { Errors, Field, Form, useAction } from "../ui";
 
 function PasswordInput({ value, onChange, autoComplete }: { value: string; onChange: (value: string) => void; autoComplete: string }) {
   const { t } = useI18n();
@@ -17,7 +17,7 @@ function PasswordInput({ value, onChange, autoComplete }: { value: string; onCha
   );
 }
 
-export function LoginPage({ onLogin, theme, onToggleTheme }: { onLogin: (user: User) => void; theme: string; onToggleTheme: () => void }) {
+export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
   const { t, lang, setLang } = useI18n();
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
@@ -25,11 +25,6 @@ export function LoginPage({ onLogin, theme, onToggleTheme }: { onLogin: (user: U
   useEffect(() => {
     document.title = t("app.name");
   }, [t]);
-  const ThemeIcon = theme === "light" ? Moon : Sun;
-  const sample: Line[] = [
-    { role: "agent", at: "", text: t("login.s1") }, { role: "caller", at: "", text: "", hidden: true },
-    { role: "agent", at: "", text: t("login.s2") }, { role: "caller", at: "", text: t("login.s3") }, { role: "agent", at: "", text: t("login.s4") },
-  ];
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -38,27 +33,24 @@ export function LoginPage({ onLogin, theme, onToggleTheme }: { onLogin: (user: U
 
   return (
     <div className="login">
-      <section className="loginMain">
-        <header>
-          <div className="brand"><span><img src="/logo.png" alt="" /><strong>{t("app.name")}</strong></span><a href="https://www.muslimalramadan71.com/" target="_blank" rel="noreferrer">{t("app.by")}</a></div>
-          <div className="loginTools">
-            <button className="button quiet" lang={lang === "ar" ? "en" : "ar"} onClick={() => setLang(lang === "ar" ? "en" : "ar")}><Languages size={18} /> {t("app.language")}</button>
-            <button className="iconButton" onClick={onToggleTheme} aria-label={t(theme === "light" ? "app.dark" : "app.light")}><ThemeIcon size={18} /></button>
-          </div>
-        </header>
+      <header>
+        <div className="brand"><span><img src="/logo.png" alt="" /><strong>{t("app.name")}</strong></span><a href="https://www.muslimalramadan71.com/" target="_blank" rel="noreferrer">{t("app.by")}</a></div>
+        <button className="button" lang={lang === "ar" ? "en" : "ar"} onClick={() => setLang(lang === "ar" ? "en" : "ar")}><Languages size={18} /> {t("app.language")}</button>
+      </header>
+      <main className="panel hero">
+        <figure aria-label={t("login.sample")}>
+          <h2>{t("login.pitch")}</h2>
+          <div className="scene"><p className="said agent">{t("login.s2")}</p><div className="orb"><i /><i /><span><Mic size={64} strokeWidth={1.5} /></span></div><p className="said caller">{t("login.s3")}</p><p className="said agent last">{t("login.s4")}</p></div>
+        </figure>
         <form className="form" onSubmit={submit}>
-          <div>{lang === "en" && <p className="tagline">AI call center</p>}<h1>{t("login.title")}</h1><p className="muted">{t("login.lead")}</p></div>
+          <div><h1>{t("login.title")}</h1><p className="muted">{t("login.lead")}</p></div>
           <Field label={t("login.name")}><input dir="ltr" value={login} onChange={(event) => setLogin(event.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} required /></Field>
           <Field label={t("login.password")}><PasswordInput value={password} onChange={setPassword} autoComplete="current-password" /></Field>
           <Errors codes={errors} />
           <button className="button primary big" disabled={busy}>{t(busy ? "login.busy" : "login.title")}</button>
           <small className="muted">{t("login.help")}</small>
         </form>
-      </section>
-      <aside className="loginSide">
-        <h2>{t("login.pitch")}</h2>
-        <figure><figcaption>{t("login.sample")}</figcaption><StageTrack stage="service" verified /><Transcript lines={sample} /></figure>
-      </aside>
+      </main>
     </div>
   );
 }

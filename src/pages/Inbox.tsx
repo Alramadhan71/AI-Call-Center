@@ -4,7 +4,7 @@ import { api, codesOf, useApi } from "../api";
 import { useI18n } from "../i18n";
 import { navigate } from "../router";
 import type { Call, CallDetail, Teammate, User } from "../types";
-import { CallBadge, CopyButton, Empty, Field, Link, Loaded, PageHead, Select, useCallText, useToast } from "../ui";
+import { Avatar, CallBadge, CopyButton, Empty, Field, Link, Loaded, PageHead, Select, useCallText, useToast } from "../ui";
 import { RelatedTickets, TranscriptOf } from "./Calls";
 import { TicketSheet } from "./Tickets";
 
@@ -30,14 +30,14 @@ export function InboxPage({ id, user, onChange }: { id: string; user: User; onCh
                   <div key={status} className="block">
                     <h3>{t(status === "waiting" ? "inbox.waiting" : "inbox.mine")} <span className="muted">{items.length}</span></h3>
                     {items.map((call) => (
-                      <Link key={call.id} to={`/inbox/${call.id}`} current={call.id === id} className="row"><span className="rowText"><strong dir="auto">{name(call)}</strong><small>{call.transferReason && code("reason", call.transferReason)}</small></span><small>{ago(call.transferredAt!)}</small></Link>
+                      <Link key={call.id} to={`/inbox/${call.id}`} current={call.id === (id || calls[0]?.id)} className="row"><Avatar name={name(call)} tone={status === "waiting" ? "amber" : ""} /><span className="rowText"><strong dir="auto">{name(call)}</strong><small>{call.transferReason && code("reason", call.transferReason)}</small></span><small>{ago(call.transferredAt!)}</small></Link>
                     ))}
                   </div>
                 );
               })}
             </section>
             <div className="masterDetail">
-              {id ? <><Link to="/inbox" className="backLink narrowOnly"><Back size={18} /> {t("nav.inbox")}</Link><Case key={id} id={id} user={user} onChange={refresh} /></> : <section className="panel"><Empty title={t("inbox.pick")} /></section>}
+              <Link to="/inbox" className="backLink narrowOnly"><Back size={18} /> {t("nav.inbox")}</Link><Case key={id || calls[0].id} id={id || calls[0].id} user={user} onChange={refresh} />
             </div>
           </div>
         )}
@@ -89,8 +89,8 @@ function Case({ id, user, onChange }: { id: string; user: User; onChange: () => 
         const opening = t(call.customerId ? "inbox.openingText" : "inbox.verifyText");
         const colleagues = (team.data?.team ?? []).filter((item) => item.id !== user.id);
         return (
-          <section className="panel stack">
-            <header className="caseHead"><div><h2 dir="auto">{name(call)}</h2><small><bdi>{call.id}</bdi></small></div><CallBadge status={call.status} /></header>
+          <div className="caseGrid"><section className="panel stack">
+            <header className="caseHead"><Avatar name={name(call)} tone={call.status === "waiting" ? "amber" : ""} /><div><h2 dir="auto">{name(call)}</h2><small><bdi>{call.id}</bdi></small></div><CallBadge status={call.status} /></header>
             <p>{summary(call)}</p>
             <dl className="facts">
               <div><dt>{t("inbox.phone")}</dt><dd>{customer?.phone ? <a href={`tel:${customer.phone.replace(/[^\d+]/g, "")}`}><bdi>{customer.phone}</bdi></a> : t("inbox.noPhone")}</dd></div>
@@ -111,9 +111,9 @@ function Case({ id, user, onChange }: { id: string; user: User; onChange: () => 
               </>
             )}
             <RelatedTickets detail={detail} onNew={() => setCreating(true)} />
-            <div className="block"><h3>{t("calls.transcript")}</h3><TranscriptOf detail={detail} /></div>
             {creating && <TicketSheet user={user} call={call} onClose={() => setCreating(false)} onSaved={from.reload} />}
           </section>
+          <section className="panel"><h2>{t("calls.transcript")}</h2><TranscriptOf detail={detail} /></section></div>
         );
       }}
     </Loaded>
