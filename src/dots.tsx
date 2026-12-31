@@ -85,14 +85,15 @@ function run(canvas: HTMLCanvasElement) {
   let last = 0;
   let slow = 0;
   let time = 0;
-  let awake = performance.now() + 2500;
-  let pace = 1;
+  let awake = 0;
+  let pace = 0.62;
   let yaw = 0;
   let pitch = lean;
   let yawSpeed = 0;
   let pitchSpeed = 0;
   let heat = 0;
   let over = false;
+  let lively = false;
   let target = [0, 0];
   let spot = [0, 0];
   let dropped = [9, 9];
@@ -118,21 +119,24 @@ function run(canvas: HTMLCanvasElement) {
     gl.bufferData(gl.ARRAY_BUFFER, sphere(count), gl.STATIC_DRAW);
   };
   const tick = (now: number) => {
+    frame = requestAnimationFrame(tick);
     const gap = now - last;
+    // On its own the sphere moves slowly, so half the frames look the same.
+    if (!lively && gap < 30) return;
     const step = Math.min(gap, 50) / 1000;
     last = now;
     // A device that cannot keep up gets fewer dots rather than a hot fan.
-    slow = gap > 24 && gap < 200 ? slow + 1 : Math.max(0, slow - 0.5);
+    slow = gap > (lively ? 24 : 45) && gap < 200 ? slow + 1 : Math.max(0, slow - 0.5);
     if (slow > 25 && quality > 0.3) {
       quality *= 0.6;
       slow = 0;
       fill();
     }
     const ease = (speed: number) => 1 - Math.exp(-step * speed);
-    pace += ((now < awake ? 1 : 0) - pace) * ease(2.2);
+    pace += ((now < awake ? 1 : 0.62) - pace) * ease(2.2);
     heat += ((over ? 1 : 0) - heat) * ease(over ? 9 : 3.5);
     spot = spot.map((value, i) => value + (target[i] - value) * ease(14));
-    yaw += yawSpeed * step;
+    yaw += (yawSpeed + 0.11) * step;
     pitch += pitchSpeed * step + (lean - pitch) * ease(0.9);
     yawSpeed *= Math.exp(-step * 1.7);
     pitchSpeed *= Math.exp(-step * 2.6);
@@ -143,9 +147,7 @@ function run(canvas: HTMLCanvasElement) {
       waving ||= waves[i] < 1.7;
     }
     paint();
-    // Nothing left to move: stop completely until the pointer comes back.
-    const settled = !waving && pace < 0.01 && Math.abs(yawSpeed) < 0.004 && Math.abs(lean - pitch) < 0.002 && Math.abs((over ? 1 : 0) - heat) < 0.01;
-    frame = settled ? 0 : requestAnimationFrame(tick);
+    lively = waving || now < awake || Math.abs((over ? 1 : 0) - heat) > 0.02 || Math.abs(yawSpeed) > 0.05;
   };
   const wake = () => {
     if (frame || calm.matches) return;
@@ -170,6 +172,7 @@ function run(canvas: HTMLCanvasElement) {
     }
     target = next;
     over = true;
+    lively = true;
     const now = performance.now();
     awake = now + 900;
     if (Math.hypot(next[0] - dropped[0], next[1] - dropped[1]) > 0.45) {
@@ -177,12 +180,10 @@ function run(canvas: HTMLCanvasElement) {
       nextWave = (nextWave + 1) % rings;
       dropped = next;
     }
-    wake();
   };
   const leave = () => {
     over = false;
     dropped = [9, 9];
-    wake();
   };
   const lift = (event: PointerEvent) => event.pointerType !== "mouse" && leave();
   const still = () => {
@@ -217,8 +218,8 @@ function run(canvas: HTMLCanvasElement) {
   };
 }
 
-// The assistant's voice as a sphere of dots that answers the pointer. Decorative
-// only, and still for people who turned motion off on their device.
+// The assistant's voice as a slowly moving sphere of dots that answers the
+// pointer. The browser pauses it in a hidden tab. Decorative only, and still for people who turned motion off on their device.
 export function DotSphere() {
   const ref = useRef<HTMLCanvasElement>(null);
   const [round, setRound] = useState(0);

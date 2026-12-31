@@ -18,6 +18,33 @@ function PasswordInput({ value, onChange, autoComplete }: { value: string; onCha
   );
 }
 
+// The assistant's greeting, typed letter by letter once. The full text always
+// holds its place, so the form below never moves.
+function Greeting() {
+  const { t } = useI18n();
+  const hello = [...t("login.hello")];
+  const me = [...t("login.me")];
+  const echoes = 3;
+  const first = hello.length + echoes + 1;
+  const total = first + me.length;
+  const [typed, setTyped] = useState(() => (matchMedia("(prefers-reduced-motion: reduce)").matches ? total : 0));
+  useEffect(() => {
+    if (typed > total) return;
+    const pause = typed === 0 ? 450 : typed === first ? 420 : typed === total ? 900 : typed >= hello.length && typed < first ? 190 : 120;
+    const timer = window.setTimeout(() => setTyped(typed + 1), pause);
+    return () => window.clearTimeout(timer);
+  }, [typed, total, first, hello.length]);
+
+  const caret = <em />;
+  const helloLine = (count: number) => <>{hello.slice(0, count).join("")}{Array.from({ length: Math.max(0, Math.min(echoes, count - hello.length)) }, (_, i) => <i key={i}>{t("login.echo")}</i>)}{count >= first && <b>{t("login.mark")}</b>}</>;
+  return (
+    <h1 aria-label={`${t("login.hello")}${t("login.mark")} ${t("login.me")}`}>
+      <span aria-hidden="true"><s>{helloLine(first)}</s><u>{helloLine(typed)}{typed < first && caret}</u></span>
+      <strong aria-hidden="true"><s>{t("login.me")}</s><u>{me.slice(0, Math.max(0, typed - first)).join("")}{typed >= first && typed <= total && caret}</u></strong>
+    </h1>
+  );
+}
+
 export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
   const { t, lang, setLang } = useI18n();
   const [login, setLogin] = useState("");
@@ -41,10 +68,7 @@ export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
       <main>
         <div className="voiceDots"><DotSphere /></div>
         <form className="form" onSubmit={submit}>
-          <h1 aria-label={`${t("login.hello")}${t("login.mark")} ${t("login.me")}`}>
-            <span aria-hidden="true">{t("login.hello")}<i>{t("login.echo")}</i><i>{t("login.echo")}</i><i>{t("login.echo")}</i><b>{t("login.mark")}</b></span>
-            <strong aria-hidden="true">{t("login.me")}</strong>
-          </h1>
+          <Greeting key={lang} />
           <Field label={t("login.name")}><input dir="ltr" value={login} onChange={(event) => setLogin(event.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} required /></Field>
           <Field label={t("login.password")}><PasswordInput value={password} onChange={setPassword} autoComplete="current-password" /></Field>
           <Errors codes={errors} />
