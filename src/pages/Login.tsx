@@ -1,6 +1,7 @@
-import { Eye, EyeOff, Languages, Mic } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
+import { DotSphere } from "../dots";
 import { useI18n } from "../i18n";
 import type { User } from "../types";
 import { Errors, Field, Form, useAction } from "../ui";
@@ -35,15 +36,15 @@ export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
     <div className="login">
       <header>
         <div className="brand"><span><img src="/logo.png" alt="" /><strong>{t("app.name")}</strong></span><a href="https://www.muslimalramadan71.com/" target="_blank" rel="noreferrer">{t("app.by")}</a></div>
-        <button className="button" lang={lang === "ar" ? "en" : "ar"} onClick={() => setLang(lang === "ar" ? "en" : "ar")}><Languages size={18} /> {t("app.language")}</button>
+        <button className="button" lang={lang === "ar" ? "en" : "ar"} onClick={() => setLang(lang === "ar" ? "en" : "ar")}>{t("app.language")}</button>
       </header>
-      <main className="panel hero">
-        <figure aria-label={t("login.sample")}>
-          <h2>{t("login.pitch")}</h2>
-          <div className="scene"><p className="said agent">{t("login.s2")}</p><div className="orb"><i /><i /><span><Mic size={64} strokeWidth={1.5} /></span></div><p className="said caller">{t("login.s3")}</p><p className="said agent last">{t("login.s4")}</p></div>
-        </figure>
+      <main>
+        <div className="voiceDots"><DotSphere /></div>
         <form className="form" onSubmit={submit}>
-          <div><h1>{t("login.title")}</h1><p className="muted">{t("login.lead")}</p></div>
+          <h1 aria-label={`${t("login.hello")}${t("login.mark")} ${t("login.me")}`}>
+            <span aria-hidden="true">{t("login.hello")}<i>{t("login.echo")}</i><i>{t("login.echo")}</i><i>{t("login.echo")}</i><b>{t("login.mark")}</b></span>
+            <strong aria-hidden="true">{t("login.me")}</strong>
+          </h1>
           <Field label={t("login.name")}><input dir="ltr" value={login} onChange={(event) => setLogin(event.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} required /></Field>
           <Field label={t("login.password")}><PasswordInput value={password} onChange={setPassword} autoComplete="current-password" /></Field>
           <Errors codes={errors} />
